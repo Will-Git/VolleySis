@@ -1,6 +1,6 @@
 // Complete walkthrough in a real browser: npm run build && npm run test:walkthrough -- video.mp4 [screenshot folder]
 import assert from 'node:assert/strict'
-import { copyFile, link, mkdtemp, rm, stat } from 'node:fs/promises'
+import { copyFile, link, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -89,7 +89,11 @@ try {
   assert.deepEqual(await jerseys(p), ['7', '12', '1'])
   await p.getByRole('button', { name: 'Choose the lineup' }).click()
   for (const n of ['Sacha', 'Camille']) await p.locator('dialog .jerseys').getByText(n).click()
+  await p.getByRole('button', { name: 'Opposing setter in position 1' }).click()
+  await p.getByLabel('First serve').getByRole('button', { name: 'Visitors' }).click()
   await p.getByRole('button', { name: 'Confirm (2)' }).click()
+  // One point each: the opponents lost their serve, then won ours
+  assert.equal(await p.locator('.formation').innerText(), '–\nP6')
   assert.deepEqual(await jerseys(p), ['7', '1'])
   await p.keyboard.type('12')
   await p.getByText('Number 12 is on the bench.').waitFor()
@@ -174,11 +178,21 @@ try {
   await p.waitForFunction(() => Math.abs(document.querySelector('video')!.currentTime - 7.5) < 1.5)
   await p.getByRole('button', { name: 'Add to the clips' }).click()
   await p.getByRole('button', { name: 'Opponent' }).click()
+  await p.getByRole('button', { name: 'Rotations' }).click()
+  await p.getByRole('button', { name: '1, P1, points lost' }).waitFor()
+  await p.getByRole('button', { name: 'Attacks' }).click()
   await p.locator('.arrow.clickable').first().dispatchEvent('click')
   await p.waitForFunction(() => document.querySelector('video')!.currentTime > 45)
   assert(Math.abs((await videoTime(p)) - 47.5) < 1.5)
   await p.getByRole('button', { name: 'Add to the clips' }).click()
   await shoot(p, '4-opponent')
+
+  // The match for DataVolley
+  await p.locator('.match-bar summary').click()
+  const [dvw] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Export for DataVolley' }).click()])
+  assert(dvw.suggestedFilename().endsWith('Home Club - Visitors.dvw'))
+  assert.match(await readFile(await dvw.path(), 'latin1'), /\*07AO#;[^]*a08AO#~~~45/)
+  await p.locator('.match-bar summary').click()
 
   // Montage from two videos
   await p.getByRole('button', { name: /^Clips/ }).click()
@@ -261,8 +275,9 @@ try {
     await p.goto(matchUrl)
     for (const [w, h] of [[1440, 900], [820, 1180], [1180, 820], [1024, 768], [1280, 650], [1920, 970], [390, 780]]) {
       await p.setViewportSize({ width: w, height: h })
-      for (const [i, tab] of ['entry', 'stats', 'opponent', 'clips'].entries()) {
+      for (const [i, tab] of [[0, 'entry'], [1, 'stats'], [1, 'rotations'], [2, 'opponent'], [2, 'opponent-rotations'], [3, 'clips']] as const) {
         await p.locator('nav button').nth(i).click()
+        if (tab.endsWith('rotations')) await p.getByRole('button', { name: 'Rotations' }).click()
         await p.waitForTimeout(80)
         const out = await p.evaluate(() => {
           const l = [document.documentElement, ...(innerWidth > 620 ? document.querySelectorAll('.fit') : [])].filter(

@@ -66,9 +66,12 @@ export function MatchForm({ title, match, templates = [], onSubmit, onClose }: {
     if (duplicate !== undefined) return setError(t('Number {number} is used twice.', { number: duplicate }))
     const kept = new Set(filled.map((l) => l.id))
     const lineups = m.lineups && Object.fromEntries(Object.entries(m.lineups).map(([s, l]) => [s, l.filter((p) => kept.has(p))]))
+    // A six missing a player can no longer be followed.
+    const rotations = m.rotations && Object.fromEntries(Object.entries(m.rotations).map(([s, { us, ...r }]) => [s, us?.every((p) => kept.has(p)) ? { ...r, us } : { ...r, setter: undefined }]))
     onSubmit({
       ...m,
       ...(lineups && { lineups }),
+      ...(rotations && { rotations }),
       team: m.team.trim(),
       opponent: m.opponent.trim(),
       players: filled.map((l) => ({ ...l, name: l.name.trim(), number: Number(l.number) })),

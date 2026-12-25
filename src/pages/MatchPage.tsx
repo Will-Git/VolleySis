@@ -8,12 +8,15 @@ import { MatchForm } from '../components/MatchForm.tsx'
 import { OpponentAnalysis } from '../components/OpponentAnalysis.tsx'
 import { PlaylistControls } from '../components/PlaylistControls.tsx'
 import { Statistics } from '../components/Statistics.tsx'
-import { LineupDialog, VideoManager, VideoTabs } from '../components/Videos.tsx'
+import { LineupDialog } from '../components/LineupDialog.tsx'
+import { VideoManager, VideoTabs } from '../components/Videos.tsx'
 import { t } from '../i18n/index.ts'
+import { encode, toDataVolley } from '../lib/datavolley.ts'
 import { download } from '../lib/download.ts'
 import type { ActionEntry } from '../lib/entry.ts'
 import { fileSize } from '../lib/format.ts'
-import { addVideos, chrono, clipRange, lineupFor, playersOnCourt, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
+import { addVideos, chrono, clipRange, playersOnCourt, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
+import { formationAt, rallies } from '../lib/rotation.ts'
 import { TRIAL, matches, videoFiles } from '../lib/storage.ts'
 import { useMatch, type SaveState } from '../lib/useMatch.ts'
 
@@ -175,7 +178,7 @@ export function MatchPage({ id }: { id: string }) {
     if (!match) return null
     const here = { t: Math.ceil((video.current?.currentTime ?? 0) * 100) / 100, video: vi }
     const set = setAt(here, match)
-    return { set, onCourt: playersOnCourt(match, set, here) }
+    return { set, onCourt: playersOnCourt(match, set, here), formation: formationAt(match, set, here) }
   }
   const now = situation()
 
@@ -225,6 +228,7 @@ export function MatchPage({ id }: { id: string }) {
   const stopPlaylist = useCallback(() => setPlaylist(null), [])
 
   const sets = useMemo(() => scores(match?.actions ?? []), [match?.actions])
+  const points = useMemo(() => (match ? rallies(match) : []), [match])
 
   if (error) return <p className="centered alert">{t(error)} <a href="#/">{t('Back to the matches')}</a></p>
   if (!match || !now) return null
@@ -268,6 +272,7 @@ export function MatchPage({ id }: { id: string }) {
             {videos.length > 0 && <button onClick={() => setDialog('videos')}>{t('Manage the videos')}</button>}
             <button onClick={() => window.print()}>{t('Print or save as PDF')}</button>
             <button onClick={() => download(new Blob([JSON.stringify(match)], { type: 'application/json' }), `volleysis_${match.date}_${match.opponent}.json`)}>{t('Export the match data')}</button>
+            {match.actions.length > 0 && <button onClick={() => download(new Blob([encode(toDataVolley(match))]), `${match.date} ${match.team} - ${match.opponent}.dvw`)}>{t('Export for DataVolley (.dvw)')}</button>}
             <ConfirmButton label={t('Delete the match')} confirmation={TRIAL ? t('Confirm the deletion') : t('Delete the match and its shares')} onConfirm={remove} />
           </div>
         </details>
@@ -320,7 +325,7 @@ export function MatchPage({ id }: { id: string }) {
           )}
           {tab === 'entry' && (
             <EntryPanel match={match} video={video} active={!!url && !editing && !dialog} videoId={current?.id ?? ''} courtSlot={courtSlot}
-              expectedSet={now.set} onCourt={now.onCourt} onLineup={() => setDialog('lineup')} onRecord={record} onUndo={undo} onStart={stopPlaylist} />
+              expectedSet={now.set} onCourt={now.onCourt} formation={now.formation} onLineup={() => setDialog('lineup')} onRecord={record} onUndo={undo} onStart={stopPlaylist} />
           )}
         </section>
         <section className="data-column">
@@ -329,18 +334,21 @@ export function MatchPage({ id }: { id: string }) {
             setPlaylist(null)
             seek(a)
           }} />}
-          {tab === 'stats' && <Statistics players={match.players} actions={match.actions} sets={sets} side="us" onPlay={play} />}
-          {tab === 'opponent' && <OpponentAnalysis players={match.opponentPlayers} actions={match.actions} sets={sets} onPlay={play} />}
+          {tab === 'stats' && <Statistics players={match.players} actions={match.actions} sets={sets} rallies={points} side="us" onPlay={play} />}
+          {tab === 'opponent' && <OpponentAnalysis players={match.opponentPlayers} actions={match.actions} sets={sets} rallies={points} onPlay={play} />}
           {tab === 'clips' && <Clips match={match} fileOf={(a) => files[match.videos[a.video ?? 0]?.id]} update={update} save={save} onPlay={play} />}
         </section>
       </div>
       {dialog === 'videos' && <VideoManager match={match} update={update} onClose={() => setDialog(null)} />}
-      {dialog === 'lineup' && <LineupDialog match={match} set={now.set} initial={lineupFor(match, now.set)} onClose={() => setDialog(null)} onSubmit={(l) => {
-        update((m) => ({ ...m, lineups: { ...m.lineups, [now.set]: l } }))
+      {dialog === 'lineup' && <LineupDialog match={match} set={now.set} onClose={() => setDialog(null)} onSubmit={(l, start) => {
+        update((m) => {
+          const { [now.set]: _, ...others } = m.rotations ?? {}
+          return { ...m, lineups: { ...m.lineups, [now.set]: l }, rotations: start ? { ...others, [now.set]: start } : others }
+        })
         setDialog(null)
       }} />}
-      {editing && <MatchForm title={t('Edit the match')} match={match} onClose={() => setEditing(false)} onSubmit={({ team, opponent, date, players, lineups, settings }) => {
-        update((x) => ({ ...x, team, opponent, date, players, lineups, settings }))
+      {editing && <MatchForm title={t('Edit the match')} match={match} onClose={() => setEditing(false)} onSubmit={({ team, opponent, date, players, lineups, rotations, settings }) => {
+        update((x) => ({ ...x, team, opponent, date, players, lineups, rotations, settings }))
         setEditing(false)
       }} />}
     </main>

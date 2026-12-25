@@ -63,6 +63,17 @@ export interface Video {
   set: number
 }
 
+/** How a set starts, to follow the rotations. */
+export interface SetStart {
+  server: Side
+  /** Our six players, from position 1 to position 6. */
+  us?: string[]
+  /** Setter naming our rotations, when the roster is not enough to tell. */
+  setter?: string
+  /** Position of the opponent's setter, from 1 to 6. */
+  them?: number
+}
+
 export interface Match {
   id: string
   version: number
@@ -78,6 +89,8 @@ export interface Match {
   videos: Video[]
   /** Players starting each set. A set without a lineup reuses the previous one. */
   lineups?: Record<string, string[]>
+  /** Starting positions of each set, when the rotations are followed. */
+  rotations?: Record<string, SetStart>
 }
 
 export type MatchSummary = Pick<Match, 'id' | 'date' | 'team' | 'opponent' | 'updatedAt'> & {
@@ -258,14 +271,14 @@ export function pointOf(a: Action): Side | null {
   return p && a.side === 'them' ? other[p] : p
 }
 
-type Moment = Pick<Action, 't' | 'video'>
+export type Moment = Pick<Action, 't' | 'video'>
 const videoIndex = (a: Moment) => a.video ?? 0
-const compare = (a: Moment, b: Moment) => videoIndex(a) - videoIndex(b) || a.t - b.t
+export const compare = (a: Moment, b: Moment) => videoIndex(a) - videoIndex(b) || a.t - b.t
 /** Match order: video after video, then time in the video. */
 export const chrono = (actions: Action[]) => [...actions].sort(compare)
 
 /** Two actions giving a point within this many seconds describe the same rally. */
-const SAME_RALLY = 8
+export const SAME_RALLY = 8
 
 /**
  * Point brought by each action, without counting a rally twice: a winning opponent attack and our missed dig
@@ -452,6 +465,17 @@ export function validateMatch(x: unknown): Match {
     if (!isObject(x.lineups)) return reject('lineups')
     for (const [set, l] of Object.entries(x.lineups))
       if (!/^[1-9]$/.test(set) || !Array.isArray(l) || !l.every((p) => p !== null && ids.us.has(p))) reject('lineup')
+  }
+  if (x.rotations !== undefined) {
+    if (!isObject(x.rotations)) return reject('rotations')
+    for (const [set, r] of Object.entries(x.rotations)) {
+      if (!/^[1-9]$/.test(set) || !isObject(r) || (r.server !== 'us' && r.server !== 'them')) return reject('rotation')
+      const six = r.us
+      if (six !== undefined && !(Array.isArray(six) && six.length === 6 && new Set(six).size === 6 && six.every((p) => p !== null && ids.us.has(p))))
+        reject('starting six')
+      if (r.setter !== undefined && !ids.us.has(r.setter)) reject('setter')
+      if (r.them !== undefined && !(Number.isInteger(r.them) && isNumber(r.them, 1, 6))) reject('opponent rotation')
+    }
   }
   const isPoint = (v: unknown) =>
     v === undefined || (Array.isArray(v) && v.length === 2 && v.every((n) => isNumber(n, -10, 30)))

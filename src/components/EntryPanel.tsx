@@ -5,13 +5,14 @@ import { destination, zoneOf } from '../lib/court.ts'
 import { EMPTY_DRAFT, bringIn, chooseSkill, finish, pointAt, pressKey, startSubstitution, type ActionEntry, type Draft, type Effect } from '../lib/entry.ts'
 import { clock, describe, playerName } from '../lib/format.ts'
 import { EVENTS, SKILLS, STYLES, hasPath, type Match, type Player, type Side } from '../lib/model.ts'
+import type { Formation } from '../lib/rotation.ts'
 import { Arrow, Court, useRotation } from './Court.tsx'
 import { ResultBadge } from './ResultBadge.tsx'
 
 const keepFocus = (e: MouseEvent) => e.preventDefault()
 const PAUSE_KEY = 'volleysis.pause'
 
-export function EntryPanel({ match, video, active, videoId, courtSlot, expectedSet, onCourt, onLineup, onRecord, onUndo, onStart }: {
+export function EntryPanel({ match, video, active, videoId, courtSlot, expectedSet, onCourt, formation, onLineup, onRecord, onUndo, onStart }: {
   match: Match
   video: RefObject<HTMLVideoElement | null>
   active: boolean
@@ -23,6 +24,8 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
   expectedSet: number
   /** Players on the court, when the lineup is known. */
   onCourt: string[] | null
+  /** Rotations of both teams, when the starting positions are known. */
+  formation: Formation | null
   onLineup: () => void
   onRecord: (a: ActionEntry, t: number, side: Side, set: number | null) => void
   onUndo: () => void
@@ -160,7 +163,8 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
             <button aria-pressed={side === 'them'} onClick={() => changeSide('them')}>{match.opponent}</button>
           </div>
           <kbd>E</kbd>
-          {side === 'us' && <button className={onCourt ? 'quiet' : 'primary'} onClick={onLineup}>{onCourt ? t('Lineup') : t('Choose the lineup')}</button>}
+          <button className={onCourt && (formation || !Object.keys(match.rotations ?? {}).length) ? 'quiet' : 'primary'} onClick={onLineup}>{onCourt ? t('Lineup') : t('Choose the lineup')}</button>
+          {formation && <span className="formation" title={t('Position of the setters: our team, then the opponent. The dot shows who serves.')}>{(['us', 'them'] as const).map((s) => <span key={s} className={formation.serving === s ? 'serving' : ''}>{formation[s] ? `P${formation[s]}` : '–'}</span>)}</span>}
           <label>{t('Set number')} <select value={chosenSet ?? ''} onChange={(e) => {
             setChosenSet(e.target.value ? Number(e.target.value) : null)
             e.target.blur()

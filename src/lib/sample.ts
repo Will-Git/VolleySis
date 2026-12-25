@@ -30,7 +30,11 @@ export function sampleMatch(id: string): Match {
     [8, '', 'opposite'],
     [10, '', 'middle'],
     [14, '', 'outside'],
+    [17, '', 'middle'],
   ])
+  // Both sixes, in serving order.
+  const [ourOrder, theirOrder] = [[1, 7, 4, 9, 11, 12], [3, 6, 10, 8, 14, 17]]
+  const rotations: Match['rotations'] = {}
   const p = (n: number) => `ex-n${n}`
 
   const actions: Action[] = []
@@ -65,7 +69,9 @@ export function sampleMatch(id: string): Match {
 
   for (let set = 1, won = [0, 0]; Math.max(...won) < 3; set++) {
     let weServe = set % 2 === 1
-    let server = 0
+    // They do not start every set in the same rotation.
+    let [server, theirServer] = [0, 7 - set]
+    rotations[set] = { server: weServe ? 'us' : 'them', us: ourOrder.map(p), them: set === 1 ? 1 : set }
     for (;;) {
       const score = scores(actions).find((s) => s.set === set)
       if (score && isSetOver(score, DEFAULT_SETTINGS)) {
@@ -76,13 +82,14 @@ export function sampleMatch(id: string): Match {
       let point: boolean | null = null
       if (weServe) {
         const result = pick<Result>([['++', 2], ['+', 6], ['0', 13], ['-', 3]])
-        record({ type: 'serve', playerId: p([1, 7, 4, 9, 11, 12][server % 6]), result }, set, 0)
+        record({ type: 'serve', playerId: p(ourOrder[server % 6]), result }, set, 0)
         if (result === '++') point = true
         if (result === '-') point = false
       } else {
         const reception = pick<Result>([['-', 1.6], ['0', 5], ['+', 7], ['++', 7]])
         const error = random() < 0.11
-        const [number, x, style] = pick<[number, number, string]>([[[3, 1, 'float'], 3], [[6, 4, 'jump_float'], 4], [[8, 1.5, 'jump'], 3], [[14, 7.5, 'float'], 3]])
+        const number = theirOrder[theirServer % 6]
+        const [x, style] = { 3: [1, 'float'], 6: [4, 'jump_float'], 8: [1.5, 'jump'], 14: [7.5, 'float'] }[number] as [number, string] | undefined ?? [2, 'float']
         const to: Point = error ? [4.5, 19] : pick<Point>([[[1.5, 15.5], 5], [[4.5, 16], 3], [[7.8, 15], 2]])
         const result: Result = error ? '-' : reception === '-' ? '++' : reception === '0' ? '+' : '0'
         record({ type: 'serve', playerId: `ex-a${number}`, result, from: near([x, -1], 1), to: near(to, 2), style }, set, 0, 'them')
@@ -115,6 +122,7 @@ export function sampleMatch(id: string): Match {
         ourBall = !ourBall
       }
       if (point && !weServe) server++
+      if (!point && weServe) theirServer++
       weServe = point
     }
     t += 180
@@ -133,6 +141,7 @@ export function sampleMatch(id: string): Match {
     videos: [],
     // Jo stays on the bench.
     lineups: { 1: players.slice(0, 7).map((x) => x.id) },
+    rotations,
   }
 }
 

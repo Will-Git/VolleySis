@@ -5,11 +5,13 @@ Volleyball match analysis from the video, in the browser.
 - **The video stays on your computer.** The browser reads it directly, even when it weighs several gigabytes.
 - **Your team:** serve, reception, setting, attack, block and dig, player by player and set by set.
 - **The opponent:** start and end of every serve and attack on a court, with the type of hit.
+- **The rotations of both teams:** points won and lost in each of the six, on serve and on reception.
 - **From a figure to the video:** click a statistic to watch the passages behind it.
 - **A link for the players:** it gathers the published matches of the team. Each player picks her name to see her statistics and clips, or looks at those of the whole team. It can ask for an access code, and never shows the opponent analysis.
 - **A link per match,** if you prefer: statistics only, or with clips.
 - **Light clips:** they are cut on your computer. Only these clips are sent to the server, and they can expire after a while.
 - **An account per coach,** by invitation. Everyone only sees their own matches.
+- **An export for DataVolley** (`.dvw`), for the coaches who use it.
 - **In French and English,** and ready for [other languages](#add-a-language).
 
 ## Browser
@@ -32,6 +34,8 @@ A recent version of Chrome or Edge is recommended. Cutting clips needs WebCodecs
 
 Choose the lineup at the start of a set: only the players on the court can then be picked. Substitutes come in with a substitution, and take the place of the player going out.
 
+To follow the rotations, click the six players from position 1 to position 6 in the same window, and give the position of the opposing setter. Nothing else has to be recorded: the rotations follow from the points, and a recorded serve puts them right if a point was forgotten. It also works on a match recorded earlier.
+
 For the opponent, a click on the court is enough to start: from the end line it is a serve, closer to the net an attack.
 
 A match can have a single video, or one per set. The set is read from the file name ("set 2"), otherwise the videos follow one another in order.
@@ -41,6 +45,22 @@ The score comes from the actions. Two actions giving a point less than 8 seconds
 ## Statistics
 
 The efficiency of a skill is `(positive − negative) ÷ (positive + negative)`, from −100 % to +100 %. `+` and `++` are positive, `−` is negative (and so is a late block), and `0` does not count. It is computed in one place, `src/lib/stats.ts`.
+
+A rotation is named after the position of the setter: P1 when the setter is in position 1. If the setter is substituted, the rotation keeps its name.
+
+## Export for DataVolley
+
+The "Match" menu writes a `.dvw` file. The format is not published: the export follows the files and readers of the [openvolley](https://openvolley.org) project. It was read back with one of them, but **has not been opened in DataVolley itself yet**. Reports are welcome.
+
+The file holds what VolleySis records, which is less than a DataVolley scout:
+
+- Our team is written as the home team.
+- Serves without a type, and all receptions, are written as float serves. The type of attack (high, quick…) is not recorded: it is written as "other".
+- Our attacks have no zone; those of the opponent have their zones and coordinates.
+- A late or misplaced block becomes a poor block. A block-out keeps its result only.
+- Without starting positions, the lineups are empty. The opposing lineup only holds the players whose serve was recorded.
+- When only our reception is recorded, the serve of the opponent is added, with the grade it implies.
+- Libero replacements, timeouts and combinations are missing, and the times are those of the video.
 
 ## Install on a server
 

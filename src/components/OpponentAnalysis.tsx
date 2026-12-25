@@ -2,31 +2,40 @@ import { useMemo, useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { pathOf, playerName } from '../lib/format.ts'
 import { STYLES, styleLabel, type Action, type Player, type Score } from '../lib/model.ts'
+import type { Rally } from '../lib/rotation.ts'
 import { endZone, groupBy, indicator, startZone, withResult } from '../lib/stats.ts'
 import { ActionArrows, Court, outcome, useRotation } from './Court.tsx'
 import { FitToSpace } from './FitToSpace.tsx'
+import { Rotations } from './Rotations.tsx'
 import { SetPicker, Statistics, type Play } from './Statistics.tsx'
 
-type View = 'attack' | 'serve' | 'sheet'
+type View = 'attack' | 'serve' | 'sheet' | 'rotations'
 interface Props {
   players: Player[]
   actions: Action[]
   sets: Score[]
+  /** Adds the view of the rotations. */
+  rallies?: Rally[]
   onPlay?: Play
   isPlayable?: (a: Action) => boolean
 }
 
 /** What the opponent does, where and how. */
-export function OpponentAnalysis(props: Props) {
+export function OpponentAnalysis({ rallies, ...props }: Props) {
   const [view, setView] = useState<View>('attack')
+  const [set, setSet] = useState(0)
+  const views: [View, string][] = [['attack', t('Attacks')], ['serve', t('Serves')], ['sheet', t('Stat sheet')], ...(rallies ? [['rotations', t('Rotations')] as [View, string]] : [])]
   return (
     <div className="stats">
       <div className="tabs" role="group" aria-label={t('Choose the analysis')}>
-        {([['attack', t('Attacks')], ['serve', t('Serves')], ['sheet', t('Stat sheet')]] as const).map(([v, label]) => (
+        {views.map(([v, label]) => (
           <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{label}</button>
         ))}
       </div>
-      {view === 'sheet' ? <Statistics side="them" {...props} /> : <Paths key={view} type={view} {...props} />}
+      {view === 'rotations' && rallies ? <>
+        <div className="toolbar"><SetPicker sets={props.sets} set={set} onPick={setSet} /></div>
+        <Rotations side="them" rallies={set ? rallies.filter((r) => r.set === set) : rallies} onPlay={props.onPlay} />
+      </> : view === 'sheet' ? <Statistics side="them" {...props} /> : <Paths key={view} type={view as 'attack' | 'serve'} {...props} />}
     </div>
   )
 }

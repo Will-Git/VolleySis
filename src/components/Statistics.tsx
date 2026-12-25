@@ -2,10 +2,12 @@ import { useCallback, useMemo, useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { playerName } from '../lib/format.ts'
 import { POSITIONS, SKILLS, type Action, type Player, type Score, type Side, type Skill, type SkillDef } from '../lib/model.ts'
+import type { Rally } from '../lib/rotation.ts'
 import { groupBy, indicator, statistics, withResult, type StatLine } from '../lib/stats.ts'
 import { Court } from './Court.tsx'
 import { FitToSpace, watchNarrow } from './FitToSpace.tsx'
 import { level, symbol } from './ResultBadge.tsx'
+import { Rotations } from './Rotations.tsx'
 
 export type Play = (actions: Action[], title: string) => void
 
@@ -21,18 +23,20 @@ export function SetPicker({ sets, set, onPick }: { sets: Score[]; set: number; o
 }
 
 /** Stat sheet of a team, modelled on the club's sheet. */
-export function Statistics({ side, players, actions, sets, onPlay, isPlayable = () => true }: {
+export function Statistics({ side, players, actions, sets, rallies, onPlay, isPlayable = () => true }: {
   side: Side
   players: Player[]
   actions: Action[]
   sets: Score[]
+  /** Adds the view of the rotations. */
+  rallies?: Rally[]
   /** Missing: statistics only, nothing can be clicked. */
   onPlay?: Play
   /** Keeps the actions that have a video to show. */
   isPlayable?: (a: Action) => boolean
 }) {
   const [set, setSet] = useState(0)
-  const [view, setView] = useState<'players' | 'sets' | 'distribution'>('players')
+  const [view, setView] = useState<'players' | 'sets' | 'distribution' | 'rotations'>('players')
   const [narrow, setNarrow] = useState(false)
   const [skill, setSkill] = useState<Skill>('attack')
   const watch = useCallback((el: HTMLElement | null) => watchNarrow(el, setNarrow), [])
@@ -90,6 +94,7 @@ export function Statistics({ side, players, actions, sets, onPlay, isPlayable = 
     ['players', t('Players')],
     ...(bySet.length > 1 ? [['sets', t('Set by set')]] : []),
     ...(sent.length ? [['distribution', t('Distribution')]] : []),
+    ...(rallies ? [['rotations', t('Rotations')]] : []),
   ] as [typeof view, string][]
   const visible = views.some(([v]) => v === view) ? view : 'players'
   /** Views hidden on screen are still printed. */
@@ -102,7 +107,7 @@ export function Statistics({ side, players, actions, sets, onPlay, isPlayable = 
           {views.map(([v, label]) => <button key={v} aria-pressed={visible === v} onClick={() => setView(v)}>{label}</button>)}
         </div>
         {visible !== 'sets' && <SetPicker sets={sets} set={set} onPick={setSet} />}
-        {narrow && visible !== 'distribution' && (
+        {narrow && (visible === 'players' || visible === 'sets') && (
           <select aria-label={t('Skill')} value={skill} onChange={(e) => setSkill(e.target.value as Skill)}>{SKILLS.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}</select>
         )}
         <HowToRead />
@@ -152,6 +157,13 @@ export function Statistics({ side, players, actions, sets, onPlay, isPlayable = 
               <ZoneMap actions={sent} />
             </div>
           </FitToSpace>
+        </section>
+      )}
+
+      {rallies && (
+        <section className={`${className('rotations')} ${rallies.some((r) => r.formation[side]) ? '' : 'no-print'}`}>
+          <h3 className="print-only">{t('Rotations')}</h3>
+          <Rotations side={side} rallies={set ? rallies.filter((r) => r.set === set) : rallies} onPlay={onPlay} />
         </section>
       )}
     </div>

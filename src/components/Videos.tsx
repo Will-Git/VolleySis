@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { fileSize } from '../lib/format.ts'
 import { placeVideo, removeVideo, type Match, type Video } from '../lib/model.ts'
@@ -53,32 +52,6 @@ export function VideoManager({ match, update, onClose }: { match: Match; update:
           )
         })}
       </ul>
-    </Dialog>
-  )
-}
-
-export function LineupDialog({ match, set, initial, onSubmit, onClose }: {
-  match: Match
-  set: number
-  initial: string[] | null
-  onSubmit: (l: string[]) => void
-  onClose: () => void
-}) {
-  const [chosen, setChosen] = useState(() => new Set(initial))
-  const toggle = (id: string) => setChosen((c) => {
-    const s = new Set(c)
-    if (!s.delete(id)) s.add(id)
-    return s
-  })
-  return (
-    <Dialog title={t('Who starts set {n}?', { n: set })} onClose={onClose}>
-      <p className="muted">{t('Choose the players on the court, libero included. The others become substitutes: they leave the entry list, and come in with a substitution. The next sets reuse this lineup until you change it.')}</p>
-      <div className="jerseys">
-        {match.players.map((p) => <button key={p.id} aria-pressed={chosen.has(p.id)} onClick={() => toggle(p.id)}><b>{p.number}</b><span>{p.name}</span></button>)}
-      </div>
-      <div className="actions">
-        <button className="primary" disabled={!chosen.size} onClick={() => onSubmit(match.players.filter((p) => chosen.has(p.id)).map((p) => p.id))}>{t('Confirm')} ({chosen.size})</button>
-      </div>
     </Dialog>
   )
 }
