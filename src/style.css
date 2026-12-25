@@ -277,6 +277,21 @@ progress { flex: 1; }
 
 .vue-extraits .plan { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 
+.lien-equipe { display: grid; gap: .5rem; background: var(--clair); border-left: 4px solid var(--moutarde); border-radius: var(--r); padding: .7rem .9rem; }
+.partage .entete { justify-content: flex-start; }
+.partage .titre { flex: 1; min-width: 0; }
+.partage .titre select { max-width: 100%; }
+.choix { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.partage > .choix { display: flex; }
+.volets { display: none; }
+@media (min-width: 62.01rem) { .partage .duo:has(> .lecture-stats > .fiche) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.fiche { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: .75rem; }
+.fiche > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0 2rem; }
+.fiche > ul > li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .15rem 1rem; border-top: 1px solid var(--trait); padding: .55rem 0; }
+.fiche .indic b { font: 600 1.5rem/1 'Barlow Condensed', sans-serif; }
+.fiche .details, .fiche li > .secondaire { grid-column: 1 / -1; }
+.details { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .92rem; }
+
 .partage { grid-template-rows: auto auto minmax(0, 1fr) auto; gap: .75rem; align-content: start; }
 .partage > div { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .partage section:not(.vue) { min-height: 0; display: flex; flex-direction: column; }
@@ -320,6 +335,13 @@ dialog { width: min(60rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
   .vue-stats .colonne-video > video, .vue-adversaire .colonne-video > video, .partage .colonne-video > video { flex: 1 1 0; aspect-ratio: auto; }
 }
 @media (max-width: 40rem) {
+  .partage { padding: .7rem; }
+  .partage .tableau { font-size: 1.9rem; }
+  /* Sur un téléphone, les statistiques et les extraits se partagent l'écran entier. */
+  .volets { display: flex; }
+  .partage .duo { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .volet-stats > .colonne-video, .volet-extraits > .lecture-stats { display: none !important; }
+  .partage .colonne-video > video { flex: 0 0 auto; aspect-ratio: 16 / 9; }
   .barre-match { gap: .3rem .75rem; }
   .barre-match h1, .etat { display: none; }
   .postes-saisie.avec-terrain { grid-template-columns: minmax(0, 1fr); }

@@ -91,6 +91,60 @@ it('sépare les matchs de chaque entraîneur, et leurs partages', async () => {
   expect((await autre('GET', 'matchs/match-1')).statut).toBe(200)
 })
 
+it('publie les matchs d’une équipe derrière un seul lien', async () => {
+  const m = matchExemple('match-2')
+  await admin('PUT', 'matchs/match-2', m)
+  const [a, b] = m.actions.filter((x) => x.camp === 'nous' && x.joueurId).map((x) => x.id)
+  const publier = async (extraits: string[]) => {
+    const { corps: p } = await admin('POST', 'partages', { matchId: 'match-2', pourEquipe: true, avecNoms: true, avecAdversaire: true, extraits, jours: 7 })
+    for (const x of p.manquants) await admin('PUT', `partages/${p.id}/extraits/${x}`, new Uint8Array([1, 2, 3]))
+    expect((await admin('POST', `partages/${p.id}/publier`)).statut).toBe(200)
+    return p
+  }
+  const p1 = await publier([a])
+  expect(p1.manquants).toEqual([a])
+  const chercher = `liens?equipe=${encodeURIComponent(m.equipe)}`
+  const { lien } = (await admin('GET', chercher)).corps
+  expect((await autre('GET', chercher)).corps.lien).toBeNull()
+  expect(lien).not.toHaveProperty('compteId')
+
+  expect((await anonyme('GET', `public/equipe/${lien.id}`)).corps.matchs).toMatchObject([{ id: 'match-2' }])
+  const vu = (await anonyme('GET', `public/equipe/${lien.id}/match-2`)).corps
+  expect(vu.extraits).toEqual([a])
+  // L'adversaire reste privé, même si on le demande, et la publication n'a pas d'autre adresse.
+  expect(JSON.stringify(vu)).not.toContain('"camp":"eux"')
+  expect((await anonyme('GET', `public/${p1.id}`)).statut).toBe(404)
+  expect((await anonyme('GET', `public/${p1.id}/extraits/${a}.mp4`)).statut).toBe(404)
+
+  // Une mise à jour remplace la publication et reprend l'extrait déjà envoyé.
+  const p2 = await publier([a, b])
+  expect(p2.manquants).toEqual([b])
+  expect((await admin('GET', 'partages?match=match-2')).corps).toHaveLength(1)
+  for (const x of [a, b]) expect((await anonyme('GET', `public/equipe/${lien.id}/match-2/extraits/${x}.mp4`)).statut).toBe(200)
+
+  // Le code protège aussi les matchs et les extraits, et ne vaut plus rien une fois changé.
+  expect((await autre('PUT', `liens/${lien.id}`, { code: 'pirate' })).statut).toBe(404)
+  expect((await admin('PUT', `liens/${lien.id}`, { code: 'smash' })).corps.code).toBe('smash')
+  const joueuse = client()
+  for (const x of ['', '/match-2', `/match-2/extraits/${a}.mp4`]) expect((await joueuse('GET', `public/equipe/${lien.id}${x}`)).statut).toBe(401)
+  const refus = await joueuse('POST', `public/equipe/${lien.id}/code`, { code: 'faux' })
+  expect([refus.statut, JSON.stringify(refus.corps).includes('smash')]).toEqual([403, false])
+  expect((await joueuse('POST', `public/equipe/${lien.id}/code`, { code: 'smash' })).statut).toBe(204)
+  expect((await joueuse('GET', `public/equipe/${lien.id}/match-2`)).statut).toBe(200)
+  await admin('PUT', `liens/${lien.id}`, { code: 'autre code' })
+  expect((await joueuse('GET', `public/equipe/${lien.id}`)).statut).toBe(401)
+
+  expect((await autre('DELETE', `liens/${lien.id}`)).statut).toBe(404)
+  expect((await admin('DELETE', `liens/${lien.id}`)).statut).toBe(204)
+  expect((await anonyme('GET', `public/equipe/${lien.id}`)).statut).toBe(404)
+  // Un nouveau lien a une nouvelle adresse et retrouve les matchs publiés.
+  const { corps: neuf } = await admin('POST', 'liens', { equipe: m.equipe })
+  expect(neuf.id).not.toBe(lien.id)
+  expect((await anonyme('GET', `public/equipe/${neuf.id}`)).corps.matchs).toHaveLength(1)
+  await admin('DELETE', 'matchs/match-2')
+  expect((await anonyme('GET', `public/equipe/${neuf.id}`)).corps.matchs).toEqual([])
+})
+
 it('refuse les chemins et les matchs invalides', async () => {
   expect((await admin('GET', 'matchs/..%2f..%2fsecret')).statut).toBe(400)
   expect((await admin('PUT', 'matchs/abcd', { id: 'abcd' })).statut).toBe(400)

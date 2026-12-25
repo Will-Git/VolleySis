@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { Accueil } from './ecrans/Accueil.tsx'
 import { Connexion, Invitation } from './ecrans/Connexion.tsx'
 import { PageMatch } from './ecrans/PageMatch.tsx'
+import { PageEquipe } from './ecrans/PageEquipe.tsx'
 import { PagePartage } from './ecrans/PagePartage.tsx'
 import { session, type EtatSession } from './lib/stockage.ts'
 import './style.css'
@@ -16,7 +17,7 @@ function App() {
   const [route, setRoute] = useState(lireRoute)
   const [etat, setEtat] = useState<EtatSession | null>(null)
   const [erreur, setErreur] = useState('')
-  const public_ = route[0] === 'p' || route[0] === 'invitation'
+  const public_ = ['p', 'e', 'invitation'].includes(route[0])
 
   useEffect(() => {
     const f = () => setRoute(lireRoute())
@@ -32,6 +33,7 @@ function App() {
   }, [public_, etat])
 
   if (route[0] === 'p') return <PagePartage key={route[1]} id={route[1] ?? ''} />
+  if (route[0] === 'e') return <PageEquipe key={route[1]} id={route[1] ?? ''} />
   if (route[0] === 'invitation')
     return <Invitation key={route[1]} jeton={route[1] ?? ''} reussie={() => {
       setEtat(null)

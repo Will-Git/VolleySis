@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Confirmer } from './Confirmer.tsx'
+import { useEffect, useRef, useState } from 'react'
 import { decouper } from '../lib/decoupe.ts'
-import { dateLongue, decrire, legende, nomFichier, octets, pluriel, temps } from '../lib/format.ts'
-import { chrono, passage, type Action, type Match, type Partage } from '../lib/modele.ts'
-import { ESSAI, partages } from '../lib/stockage.ts'
+import { decrire, legende, nomFichier, octets, pluriel, temps } from '../lib/format.ts'
+import { chrono, passage, type Action, type Match } from '../lib/modele.ts'
+import { ESSAI } from '../lib/stockage.ts'
 import { telecharger } from '../lib/telecharger.ts'
+import { Partager } from './Partager.tsx'
 import type { Jouer } from './Statistiques.tsx'
 
 export function Extraits({ match, fichier, modifier, sauver, jouer }: {
@@ -93,99 +93,5 @@ export function Extraits({ match, fichier, modifier, sauver, jouer }: {
       {erreur && <p className="alerte" role="alert">{erreur}</p>}
       {fait && <p role="status">{fait}</p>}
     </div>
-  )
-}
-
-function Partager({ match, choisis, pret, occupe, sauver, lancer, decouperUn }: {
-  match: Match
-  choisis: Action[]
-  pret: boolean
-  occupe: boolean
-  sauver: () => Promise<void>
-  lancer: (f: (signal: AbortSignal, avancer: (t: string, x: number) => void) => Promise<string>) => Promise<void>
-  decouperUn: (a: Action, signal: AbortSignal, p: (x: number) => void) => Promise<Blob>
-}) {
-  const [avecExtraits, setAvecExtraits] = useState(false)
-  const [avecNoms, setAvecNoms] = useState(true)
-  const [contenu, setContenu] = useState<'equipe' | 'adversaire' | 'tout'>('equipe')
-  const [jours, setJours] = useState('30')
-  const [liste, setListe] = useState<Partage[]>([])
-  const [copie, setCopie] = useState('')
-  const [erreur, setErreur] = useState('')
-  const charger = useCallback(() => partages.lister(match.id).then(setListe, (e: Error) => setErreur(e.message)), [match.id])
-  useEffect(() => void charger(), [charger])
-  const extraits = choisis.filter((a) => contenu === 'tout' || (contenu === 'equipe') === (a.camp === 'nous'))
-  const clips = avecExtraits && extraits.length > 0
-
-  const creer = () => lancer(async (signal, avancer) => {
-    await sauver()
-    const p = await partages.creer({
-      matchId: match.id,
-      avecNoms,
-      avecEquipe: contenu !== 'adversaire',
-      avecAdversaire: contenu !== 'equipe',
-      extraits: clips ? extraits.map((a) => a.id) : [],
-      jours: clips && jours ? Number(jours) : null,
-    })
-    try {
-      if (clips) for (const [i, a] of extraits.entries()) {
-        const b = await decouperUn(a, signal, (x) => avancer(`Extrait ${i + 1} sur ${extraits.length}`, (i + x * 0.9) / extraits.length))
-        await partages.envoyerExtrait(p.id, a.id, b, signal)
-      }
-      signal.throwIfAborted()
-      await partages.publier(p.id)
-    } catch (e) {
-      await partages.supprimer(p.id).catch(() => {})
-      throw e
-    }
-    await charger()
-    return 'Lien créé.'
-  })
-  const copier = async (id: string) => {
-    await navigator.clipboard.writeText(partages.lien(id)).then(() => setCopie(id), () => setCopie(''))
-  }
-
-  return (
-    <section className="partager">
-      <h2>Partager l’analyse</h2>
-      <fieldset disabled={occupe}>
-        <label>Contenu <select value={contenu} onChange={(e) => setContenu(e.target.value as typeof contenu)}>
-          <option value="equipe">Stats de {match.equipe}</option>
-          <option value="adversaire">Analyse de {match.adversaire}</option>
-          <option value="tout">Les deux</option>
-        </select></label>
-        <label><input type="radio" name="mode" checked={!clips} onChange={() => setAvecExtraits(false)} /> Statistiques seules</label>
-        <label><input type="radio" name="mode" checked={clips} disabled={!extraits.length || !pret} onChange={() => setAvecExtraits(true)} /> Statistiques et {extraits.length ? pluriel(extraits.length, 'extrait') : 'extraits choisis'}</label>
-        {clips && (
-          <label className="retrait">Supprimer les extraits du serveur après{' '}
-            <select value={jours} onChange={(e) => setJours(e.target.value)}>
-              <option value="7">7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="">jamais</option>
-            </select>
-          </label>
-        )}
-        <label><input type="checkbox" checked={avecNoms} onChange={(e) => setAvecNoms(e.target.checked)} /> Afficher les noms des joueuses</label>
-        <p className="secondaire">Toute personne qui a le lien peut voir l’analyse. {clips && 'Vérifie que les personnes filmées sont d’accord, et leurs parents pour les mineurs.'}</p>
-        <button className="principal" onClick={creer} disabled={!match.actions.length}>Créer le lien</button>
-      </fieldset>
-      {erreur && <p className="alerte">{erreur}</p>}
-      {liste.length > 0 && (
-        <ul className="liens">
-          {liste.map((p) => (
-            <li key={p.id}>
-              <span>
-                <a href={partages.lien(p.id)} target="_blank" rel="noreferrer">{p.avecExtraits ? (p.nbExtraits ? `Statistiques et ${pluriel(p.nbExtraits, 'extrait')}` : 'Statistiques, extraits expirés') : 'Statistiques seules'}</a>
-                <span className="secondaire">
-                  {p.avecEquipe ? (p.avecAdversaire ? 'Les deux équipes' : match.equipe) : match.adversaire}. Créé le {dateLongue(p.creeLe.slice(0, 10))}{p.avecNoms ? '' : ', sans les noms'}
-                  {p.nbExtraits > 0 && `, ${octets(p.octets)}`}
-                  {p.nbExtraits > 0 && p.extraitsExpirentLe && `, extraits jusqu’au ${dateLongue(p.extraitsExpirentLe.slice(0, 10))}`}
-                </span>
-              </span>
-              <button onClick={() => copier(p.id)}>{copie === p.id ? 'Lien copié' : 'Copier le lien'}</button>
-              <Confirmer texte="Supprimer" confirmation="Confirmer" faire={() => partages.supprimer(p.id).then(charger, (e: Error) => setErreur(e.message))} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }

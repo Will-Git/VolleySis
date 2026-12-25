@@ -25,7 +25,8 @@ async function ouvrir(largeur = 1440, hauteur = 900): Promise<Page> {
   const p = await contexte.newPage()
   p.setDefaultTimeout(10_000)
   p.on('pageerror', (e) => erreurs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && erreurs.push(m.text()))
+  // Le 401 qui déclenche la demande de code est attendu.
+  p.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && erreurs.push(m.text()))
   return p
 }
 const photo = (p: Page, nom: string) => captures && p.screenshot({ path: path.join(captures, `${nom}.png`) })
@@ -131,30 +132,51 @@ try {
   const [fichier] = await Promise.all([p.waitForEvent('download', { timeout: 60_000 }), p.getByRole('button', { name: 'Télécharger en un seul montage' }).click()])
   assert((await stat(await fichier.path())).size > 100_000)
 
-  // Partage de l'équipe avec extrait, sans les noms
-  await p.getByLabel(/Statistiques et 1 extrait/).check()
+  // Publication pour les joueuses, avec un code
+  await p.getByRole('button', { name: 'Publier pour les joueuses' }).click()
+  await p.getByText('Match publié pour les joueuses.').waitFor({ timeout: 60_000 })
+  await p.getByLabel('Code d’accès').fill('smash')
+  await p.getByRole('button', { name: 'Enregistrer le code' }).click()
+  await p.getByRole('button', { name: 'Enregistrer le code' }).waitFor({ state: 'detached' })
+  await photo(p, '5-extraits')
+  const lien = await p.locator('.lien-equipe a').getAttribute('href')
+  // Lien vers ce match seul, statistiques seules et sans les noms
+  await p.getByRole('button', { name: 'Lien vers ce match seul' }).click()
+  await p.getByLabel('Statistiques seules').check()
   await p.getByLabel('Afficher les noms des joueuses').uncheck()
   await p.getByRole('button', { name: 'Créer le lien' }).click()
-  await p.getByText('Lien créé.').waitFor({ timeout: 60_000 })
-  await photo(p, '5-extraits')
-  const lien = await p.locator('.liens a').first().getAttribute('href')
-  // Statistiques seules
-  await p.getByLabel('Statistiques seules').check()
-  await p.getByRole('button', { name: 'Créer le lien' }).click()
-  await p.waitForFunction(() => document.querySelectorAll('.liens li').length === 2)
+  await p.getByText('Lien créé.').waitFor()
   const lienSeul = await p.locator('.liens a').first().getAttribute('href')
 
-  // Vue publique, sans compte
-  const q = await ouvrir()
+  // Vue d'une joueuse sur son téléphone, sans compte
+  const q = await ouvrir(390, 780)
   await q.goto(lien!)
+  await q.getByLabel('Code de l’équipe').fill('smash')
+  await q.getByRole('button', { name: 'Ouvrir' }).click()
+  await q.locator('.feuille').first().waitFor()
+  assert.equal(await q.locator('video').count(), 0)
+  assert(!(await q.locator('body').innerText()).includes('Adv. 8'))
+  await photo(q, '6-joueuses-equipe')
+  await q.getByLabel('Sélection').selectOption('7 Sacha')
+  await q.locator('.fiche').getByText('Attaque').waitFor()
+  await photo(q, '6-joueuses-stats')
+  await q.getByRole('button', { name: 'Extraits (1)' }).click()
   await q.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 2)
   assert((await q.evaluate(() => document.querySelector('video')!.duration)) > 7)
-  const texte = await q.locator('body').innerText()
-  assert(!texte.includes('Sacha') && !texte.includes('Adv. 8'))
-  await photo(q, '6-partage')
+  await photo(q, '6-joueuses-extraits')
+  for (const [l, h] of [[390, 780], [820, 1180], [1180, 820], [1440, 900]]) {
+    await q.setViewportSize({ width: l, height: h })
+    await q.waitForTimeout(80)
+    await photo(q, `joueuse-${l}x${h}`)
+    if (await q.evaluate(() => document.documentElement.scrollHeight > innerHeight + 2 || document.documentElement.scrollWidth > innerWidth + 2)) debordements.push(`${l}x${h} joueuse`)
+  }
+  // Le choix est retenu sur l'appareil
+  await q.reload()
+  await q.locator('.fiche').waitFor()
   const s = await ouvrir()
   await s.goto(lienSeul!)
-  await s.locator('.feuille').waitFor()
+  await s.locator('.feuille').first().waitFor()
+  assert(!(await s.locator('body').innerText()).includes('Sacha'))
   assert.equal(await s.locator('video').count(), 0)
   assert.equal(await s.locator('.chiffre').count(), 0)
 
@@ -165,6 +187,16 @@ try {
   await photo(p, '7-exemple-equipe')
   await p.getByRole('button', { name: 'Adversaire' }).click()
   await photo(p, '8-exemple-adversaire')
+  // Une joueuse voit tous ses gestes d'un match complet sans faire défiler son téléphone
+  await p.getByRole('button', { name: /^Extraits/ }).click()
+  await p.getByRole('button', { name: 'Publier pour les joueuses' }).click()
+  await p.getByText('Match publié pour les joueuses.').waitFor()
+  await q.goto((await p.locator('.lien-equipe a').getAttribute('href'))!)
+  await q.setViewportSize({ width: 390, height: 780 })
+  await q.getByLabel('Sélection').selectOption('7 Sacha')
+  await photo(q, '6-joueuses-fiche')
+  const [contenu, place] = await q.locator('.fiche').evaluate((e) => [e.scrollHeight, e.clientHeight])
+  if (contenu > place + 2) debordements.push(`fiche sur téléphone : ${contenu} dans ${place}`)
   // Chaque onglet tient dans la fenêtre, de l'iPad vertical au grand écran
   for (const [l, h] of [[820, 1180], [1180, 820], [1024, 768], [1280, 650], [1920, 970], [390, 780]]) {
     await p.setViewportSize({ width: l, height: h })

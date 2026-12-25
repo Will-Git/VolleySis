@@ -13,7 +13,7 @@ import type { ActionSaisie } from '../lib/saisie.ts'
 import { ESSAI, matchs, videos } from '../lib/stockage.ts'
 import { telecharger } from '../lib/telecharger.ts'
 import { useMatch } from '../lib/useMatch.ts'
-import { Commandes } from './PagePartage.tsx'
+import { Commandes } from '../composants/Commandes.tsx'
 
 type Onglet = 'saisie' | 'stats' | 'adversaire' | 'extraits'
 const ETATS = { enregistre: 'Enregistré', en_cours: 'Enregistrement…', erreur: 'Non enregistré, nouvel essai…', conflit: 'Modifié ailleurs' }

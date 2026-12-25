@@ -101,6 +101,25 @@ export interface Partage {
   octets: number
   extraitsExpirentLe: string | null
   pret: boolean
+  /** Visible depuis le lien de l'équipe, et non par son propre lien. */
+  pourEquipe: boolean
+  /** Version du match au moment du partage, pour savoir s'il a changé depuis. */
+  versionMatch: number
+}
+
+/** Adresse unique donnée aux joueuses : elle regroupe les matchs publiés d'une équipe. */
+export interface LienEquipe {
+  id: string
+  equipe: string
+  creeLe: string
+  /** Code demandé à l'ouverture. Vide : le lien suffit. */
+  code: string
+}
+
+/** Ce que voit une joueuse qui ouvre le lien de son équipe. */
+export interface EquipePartagee {
+  equipe: string
+  matchs: Pick<ResumeMatch, 'id' | 'date' | 'adversaire' | 'sets'>[]
 }
 
 export interface CompteResume {
@@ -270,6 +289,8 @@ export function setsGagnes(sets: ScoreFinal[]): string {
   const nous = finis.filter((s) => s.nous > s.eux).length
   return finis.length ? `${nous}–${finis.length - nous}` : ''
 }
+
+export const memeEquipe = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export const resumer = (m: Match): ResumeMatch => ({
   id: m.id,

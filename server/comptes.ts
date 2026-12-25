@@ -69,6 +69,9 @@ export async function ouvrirComptes(racine: string) {
     return c && egal(signature, signer(c, fin)) ? c : null
   }
 
+  /** Preuve que le code d'un lien d'équipe a été donné. Elle ne vaut plus rien si le code change. */
+  const signerLien = (id: string, code: string) => createHmac('sha256', secret).update(`lien\0${id}\0${code}`).digest('base64url')
+
   const verifier = async (identifiant: string, mdp: string): Promise<Compte | null> => {
     const c = (await tous()).find((x) => normaliser(x.identifiant) === normaliser(identifiant))
     // Le calcul se fait aussi pour un compte inconnu : la durée de réponse ne révèle rien.
@@ -115,6 +118,8 @@ export async function ouvrirComptes(racine: string) {
     lire,
     ouvrirSession,
     lireSession,
+    signerLien,
+    egal,
     verifier,
     inviter,
     accepter,

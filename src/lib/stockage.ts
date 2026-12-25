@@ -1,4 +1,4 @@
-import { resumer, type AnalysePartagee, type CompteResume, type ContenuPartage, type Match, type Partage, type ResumeMatch } from './modele.ts'
+import { resumer, type AnalysePartagee, type CompteResume, type ContenuPartage, type EquipePartagee, type LienEquipe, type Match, type Partage, type ResumeMatch } from './modele.ts'
 
 declare const __ESSAI__: boolean
 /** Version « essai » : un fichier HTML seul, tout reste dans le navigateur, pas de partage. */
@@ -112,8 +112,9 @@ export const comptes = {
 
 export const partages = {
   lister: (matchId: string) => api<Partage[]>(`partages?match=${matchId}`),
-  creer: (p: ContenuPartage & { matchId: string; extraits: string[]; jours: number | null }) =>
-    api<Partage>('partages', json('POST', p)),
+  creer: (p: ContenuPartage & { matchId: string; pourEquipe: boolean; extraits: string[]; jours: number | null }) =>
+    /** `manquants` : extraits que le serveur n'a pas déjà. */
+    api<Partage & { manquants: string[] }>('partages', json('POST', p)),
   envoyerExtrait: (id: string, actionId: string, clip: Blob, signal?: AbortSignal) =>
     api<void>(`partages/${id}/extraits/${actionId}`, {
       method: 'PUT',
@@ -126,4 +127,16 @@ export const partages = {
   ouvrir: (id: string) => api<AnalysePartagee>(`public/${id}`),
   urlExtrait: (id: string, actionId: string) => `./api/public/${id}/extraits/${actionId}.mp4`,
   lien: (id: string) => pageDe(`p/${id}`),
+}
+
+export const liens = {
+  lire: async (equipe: string) => (await api<{ lien: LienEquipe | null }>(`liens?equipe=${encodeURIComponent(equipe)}`)).lien,
+  creer: (equipe: string) => api<LienEquipe>('liens', json('POST', { equipe })),
+  changerCode: (id: string, code: string) => api<LienEquipe>(`liens/${id}`, json('PUT', { code })),
+  desactiver: (id: string) => api<void>(`liens/${id}`, { method: 'DELETE' }),
+  adresse: (id: string) => pageDe(`e/${id}`),
+  ouvrir: (id: string) => api<EquipePartagee>(`public/equipe/${id}`),
+  donnerCode: (id: string, code: string) => api<void>(`public/equipe/${id}/code`, json('POST', { code })),
+  match: (id: string, matchId: string) => api<AnalysePartagee>(`public/equipe/${id}/${matchId}`),
+  urlExtrait: (id: string, matchId: string, actionId: string) => `./api/public/equipe/${id}/${matchId}/extraits/${actionId}.mp4`,
 }

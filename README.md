@@ -6,7 +6,9 @@ Analyse de matchs de volley à partir de la vidéo, dans le navigateur.
 - **Ton équipe :** service, réception, passe, attaque, bloc et défense, joueuse par joueuse et set par set.
 - **L'adversaire :** départ et arrivée de chaque service et de chaque attaque sur un terrain, avec le type de frappe.
 - **Un chiffre, des images :** un clic sur une statistique rejoue les passages concernés.
-- **Partage par lien :** statistiques seules, ou avec des extraits choisis, découpés sur ton ordinateur. Seuls ces extraits sont envoyés au serveur, et ils peuvent s'effacer après un délai.
+- **Un lien pour les joueuses :** il regroupe les matchs publiés de l'équipe. Chacune choisit son nom pour voir ses statistiques et ses extraits, ou regarde celles de toute l'équipe. Un code d'accès est possible, et l'analyse de l'adversaire n'y figure jamais.
+- **Un lien par match,** si tu préfères : statistiques seules, ou avec des extraits.
+- **Des extraits légers :** ils sont découpés sur ton ordinateur. Seuls ces extraits sont envoyés au serveur, et ils peuvent s'effacer après un délai.
 - **Un compte par entraîneur,** sur invitation. Chacun ne voit que ses matchs.
 
 ## Navigateur
