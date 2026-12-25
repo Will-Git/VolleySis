@@ -7,9 +7,10 @@ import { telecharger } from '../lib/telecharger.ts'
 import { Partager } from './Partager.tsx'
 import type { Jouer } from './Statistiques.tsx'
 
-export function Extraits({ match, fichier, modifier, sauver, jouer }: {
+export function Extraits({ match, fichierDe, modifier, sauver, jouer }: {
   match: Match
-  fichier: File | null
+  /** Vidéo ouverte sur laquelle une action a été notée. */
+  fichierDe: (a: Action) => File | undefined
   modifier: (f: (m: Match) => Match) => void
   sauver: () => Promise<void>
   jouer: Jouer
@@ -19,6 +20,13 @@ export function Extraits({ match, fichier, modifier, sauver, jouer }: {
   const [fait, setFait] = useState('')
   const arret = useRef<AbortController>(null)
   const extraits = chrono(match.actions.filter((a) => a.extrait))
+  const manquantes = [...new Set(extraits.filter((a) => !fichierDe(a)).map((a) => a.video ?? 0))]
+  const pret = !manquantes.length
+  const duree = (cle: 'avant' | 'apres', libelle: string) => (
+    <label>{libelle} <select value={match.reglages[cle]} onChange={(e) => modifier((m) => ({ ...m, reglages: { ...m.reglages, [cle]: Number(e.target.value) } }))}>
+      {[...new Set([1, 2, 3, 4, 5, 6, 8, 10, 15, match.reglages[cle]])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} s</option>)}
+    </select></label>
+  )
   useEffect(() => () => arret.current?.abort(), [])
 
   /** Lance un travail long, annulable, avec une progression. */
@@ -35,11 +43,17 @@ export function Extraits({ match, fichier, modifier, sauver, jouer }: {
       setTravail(null)
     }
   }
+  const decrirePassage = (a: Action) => {
+    const fichier = fichierDe(a)
+    if (!fichier) throw new Error(`Ouvre ${nomVideo(a)} pour découper ses extraits.`)
+    return { fichier, ...passage(a, match.reglages) }
+  }
+  const nomVideo = (a: Action) => match.videos.length > 1 ? `la vidéo du set ${match.videos[a.video ?? 0]?.set ?? a.set}` : 'la vidéo du match'
   const decouperUn = (a: Action, signal: AbortSignal, progression: (x: number) => void) =>
-    decouper(fichier!, [passage(a, match.reglages)], { signal, progression })
+    decouper([decrirePassage(a)], { signal, progression })
 
   const montage = () => lancer(async (signal, avancer) => {
-    const b = await decouper(fichier!, extraits.map((a) => passage(a, match.reglages)), {
+    const b = await decouper(extraits.map(decrirePassage), {
       signal,
       progression: (x) => avancer('Montage des extraits', x),
     })
@@ -58,7 +72,7 @@ export function Extraits({ match, fichier, modifier, sauver, jouer }: {
 
   return (
     <div className="extraits">
-      <h2>Extraits choisis</h2>
+      <div className="tete-saisie"><h2>Extraits choisis</h2><div className="durees">{duree('avant', 'Avant l’action')}{duree('apres', 'Après')}</div></div>
       {extraits.length === 0 ? (
         <p className="vide">Aucun extrait pour l’instant. Marque une action avec ☆ dans la saisie, ou clique sur un chiffre des statistiques puis sur « Ajouter aux extraits ».</p>
       ) : (
@@ -76,13 +90,13 @@ export function Extraits({ match, fichier, modifier, sauver, jouer }: {
             ))}
           </ol>
           <div className="actions">
-            <button disabled={!fichier || !!travail} onClick={montage}>Télécharger en un seul montage</button>
-            <button disabled={!fichier || !!travail} onClick={separes}>Télécharger un fichier par action</button>
+            <button disabled={!pret || !!travail} onClick={montage}>Télécharger en un seul montage</button>
+            <button disabled={!pret || !!travail} onClick={separes}>Télécharger un fichier par action</button>
           </div>
-          {!fichier && <p className="secondaire">Ouvre la vidéo du match pour découper les extraits.</p>}
+          {!pret && <p className="secondaire">Ouvre {match.videos.length > 1 ? `les vidéos des sets ${manquantes.map((i) => match.videos[i]?.set).join(', ')}` : 'la vidéo du match'} pour découper les extraits.</p>}
         </>
       )}
-      {!ESSAI && <Partager match={match} choisis={extraits} pret={!!fichier} occupe={!!travail} sauver={sauver} lancer={lancer} decouperUn={decouperUn} />}
+      {!ESSAI && <Partager match={match} choisis={extraits} fichierDe={fichierDe} occupe={!!travail} sauver={sauver} lancer={lancer} decouperUn={decouperUn} />}
       {travail && (
         <div className="travail" role="status">
           <span>{travail.texte}, {Math.round(travail.fraction * 100)} %</span>

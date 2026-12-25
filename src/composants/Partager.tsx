@@ -4,10 +4,10 @@ import type { Action, LienEquipe, Match, Partage } from '../lib/modele.ts'
 import { liens, partages } from '../lib/stockage.ts'
 import { Confirmer } from './Confirmer.tsx'
 
-export function Partager({ match, choisis, pret, occupe, sauver, lancer, decouperUn }: {
+export function Partager({ match, choisis, fichierDe, occupe, sauver, lancer, decouperUn }: {
   match: Match
   choisis: Action[]
-  pret: boolean
+  fichierDe: (a: Action) => File | undefined
   occupe: boolean
   sauver: () => Promise<void>
   lancer: (f: (signal: AbortSignal, avancer: (t: string, x: number) => void) => Promise<string>) => Promise<void>
@@ -39,6 +39,7 @@ export function Partager({ match, choisis, pret, occupe, sauver, lancer, decoupe
   const vu = pourEquipe ? 'equipe' : contenu
   // Chaque joueuse retrouve ses propres extraits : un point sans joueuse n'apparaîtrait nulle part.
   const extraits = choisis.filter((a) => (a.camp === 'eux' ? vu !== 'equipe' : vu !== 'adversaire' && a.joueurId))
+  const pret = extraits.every(fichierDe)
   // Sans la vidéo, une mise à jour garde les extraits déjà envoyés.
   const possible = extraits.length > 0 && (pret || (pourEquipe && !!publie?.nbExtraits))
   const clips = possible && !sansExtraits
@@ -56,7 +57,7 @@ export function Partager({ match, choisis, pret, occupe, sauver, lancer, decoupe
     })
     try {
       const aEnvoyer = extraits.filter((a) => p.manquants.includes(a.id))
-      if (aEnvoyer.length && !pret) throw new Error(`Ouvre la vidéo du match pour découper ${aEnvoyer.length > 1 ? `les ${aEnvoyer.length} nouveaux extraits` : 'le nouvel extrait'}.`)
+      if (!aEnvoyer.every(fichierDe)) throw new Error(`Ouvre la vidéo du match pour découper ${aEnvoyer.length > 1 ? `les ${aEnvoyer.length} nouveaux extraits` : 'le nouvel extrait'}.`)
       for (const [i, a] of aEnvoyer.entries()) {
         const b = await decouperUn(a, signal, (x) => avancer(`Extrait ${i + 1} sur ${aEnvoyer.length}`, (i + x * 0.9) / aEnvoyer.length))
         await partages.envoyerExtrait(p.id, a.id, b, signal)
@@ -94,16 +95,20 @@ export function Partager({ match, choisis, pret, occupe, sauver, lancer, decoupe
               <option value="adversaire">Analyse de {match.adversaire}</option>
               <option value="tout">Les deux</option>
             </select></label>}
-        <label><input type="radio" name="mode" checked={clips} disabled={!possible} onChange={() => setSansExtraits(false)} /> Statistiques et {extraits.length ? pluriel(extraits.length, 'extrait') : 'extraits choisis'}</label>
-        {clips && (
-          <label className="retrait">Supprimer les extraits du serveur après{' '}
-            <select value={jours} onChange={(e) => setJours(e.target.value)}>
-              <option value="7">7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="">jamais</option>
-            </select>
-          </label>
-        )}
-        <label><input type="radio" name="mode" checked={!clips} onChange={() => setSansExtraits(true)} /> Statistiques seules</label>
-        <label><input type="checkbox" checked={avecNoms} onChange={(e) => setAvecNoms(e.target.checked)} /> Afficher les noms des joueuses</label>
+        <div className="rangee">
+          <label><input type="radio" name="mode" checked={clips} disabled={!possible} onChange={() => setSansExtraits(false)} /> Statistiques et {extraits.length ? pluriel(extraits.length, 'extrait') : 'extraits choisis'}</label>
+          <label><input type="radio" name="mode" checked={!clips} onChange={() => setSansExtraits(true)} /> Statistiques seules</label>
+        </div>
+        <div className="rangee">
+          <label><input type="checkbox" checked={avecNoms} onChange={(e) => setAvecNoms(e.target.checked)} /> Afficher les noms des joueuses</label>
+          {clips && (
+            <label>Extraits gardés{' '}
+              <select value={jours} onChange={(e) => setJours(e.target.value)}>
+                <option value="7">7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="">sans limite</option>
+              </select>
+            </label>
+          )}
+        </div>
         <p className="secondaire">Toute personne qui a le lien peut ouvrir la page. {clips && 'Vérifie que les personnes filmées sont d’accord, et leurs parents pour les mineurs.'}</p>
         <button className="principal" onClick={creer} disabled={!match.actions.length}>{pourEquipe ? (publie ? 'Mettre à jour pour les joueuses' : 'Publier pour les joueuses') : 'Créer le lien'}</button>
       </fieldset>

@@ -1,4 +1,4 @@
-import { EVENEMENTS, GESTES, type Camp, type Evenement, type Geste, type Joueur, type Position, type Resultat } from './modele.ts'
+import { EVENEMENTS, GESTES, avecTrajectoire, type Camp, type Evenement, type Geste, type Joueur, type Position, type Resultat } from './modele.ts'
 
 /** Saisie en cours : numéro, puis geste, puis trajectoire ou zone si besoin, puis résultat. */
 export interface Brouillon {
@@ -10,6 +10,8 @@ export interface Brouillon {
   vers?: Position
   maniere?: string
   zone?: number
+  /** Changement en cours : `numero` sort, `entrante` est le numéro tapé pour celle qui entre. */
+  entrante?: string
 }
 
 export const BROUILLON_VIDE: Brouillon = { numero: '', geste: null, t: null }
@@ -31,7 +33,7 @@ export interface GesteSaisi {
   maniere?: string
   zone?: number
 }
-export type ActionSaisie = GesteSaisi | { type: Evenement }
+export type ActionSaisie = GesteSaisi | { type: Evenement } | { type: 'changement'; entre: number; sort: number }
 
 export type Effet =
   | { genre: 'brouillon'; brouillon: Brouillon }
@@ -56,7 +58,31 @@ export function choisirGeste(b: Brouillon, geste: Geste, t: number, joueurs: Jou
   // Le numéro est obligatoire pour notre équipe, facultatif pour l'adversaire.
   if (camp === 'nous' && !joueurs.some((j) => String(j.numero) === b.numero))
     return erreur('Tape d’abord le numéro de la joueuse.')
-  return { genre: 'brouillon', brouillon: { numero: b.numero, geste, t: b.t ?? t } }
+  // Un service pris pour une attaque, ou l'inverse, garde sa trajectoire.
+  const trajet = avecTrajectoire(geste) && b.de ? { de: b.de, vers: b.vers } : {}
+  return { genre: 'brouillon', brouillon: { numero: b.numero, geste, t: b.t ?? t, ...trajet } }
+}
+
+/** Commence un changement : le numéro déjà tapé est celui de la joueuse qui sort. */
+export function commencerChangement(b: Brouillon, t: number, joueurs: Joueur[]): Effet {
+  if (!joueurs.some((j) => String(j.numero) === b.numero)) return erreur('Tape d’abord le numéro de la joueuse qui sort.')
+  return { genre: 'brouillon', brouillon: { numero: b.numero, geste: null, t: b.t ?? t, entrante: '' } }
+}
+export const faireEntrer = (b: Brouillon, entre: number, t: number): Effet => ({
+  genre: 'action',
+  t: b.t ?? t,
+  action: { type: 'changement', entre, sort: Number(b.numero) },
+})
+
+function frapperEntrante(b: Brouillon, touche: string, n: string | undefined, t: number, joueurs: Joueur[]): Effet | null {
+  const possibles = joueurs.map((j) => String(j.numero)).filter((x) => x !== b.numero)
+  if (touche === 'enter') return possibles.includes(b.entrante!) ? faireEntrer(b, Number(b.entrante), t) : erreur('Tape le numéro de la joueuse qui entre.')
+  if (!n) return null
+  const tape = [b.entrante + n, n].find((x) => possibles.some((p) => p.startsWith(x)))
+  if (tape === undefined) return erreur(`Aucune joueuse avec le numéro ${b.entrante}${n}.`)
+  // Le changement se note tout seul dès que le numéro ne peut plus être que celui-là.
+  if (possibles.filter((p) => p.startsWith(tape)).length === 1 && possibles.includes(tape)) return faireEntrer(b, Number(tape), t)
+  return { genre: 'brouillon', brouillon: { ...b, entrante: tape } }
 }
 
 /** Interprète une touche. Renvoie null si elle ne concerne pas la saisie. */
@@ -65,6 +91,8 @@ export function frapper(b: Brouillon, f: Frappe, t: number, joueurs: Joueur[], c
   const n = chiffre(f.code)
 
   if (touche === 'escape') return { genre: 'brouillon', brouillon: BROUILLON_VIDE }
+
+  if (b.entrante !== undefined && (n || touche === 'enter')) return frapperEntrante(b, touche, n, t, joueurs)
 
   if (b.geste) {
     const { resultats } = GESTES.find((g) => g.id === b.geste)!
@@ -83,12 +111,21 @@ export function frapper(b: Brouillon, f: Frappe, t: number, joueurs: Joueur[], c
 
   const geste = GESTES.find((g) => g.touche === touche)
   if (geste) return choisirGeste(b, geste.id, t, joueurs, camp)
+  if (touche === 'c' && camp === 'nous') return commencerChangement(b, t, joueurs)
   const ev = EVENEMENTS.find((e) => e.touche === touche)
   if (ev) return { genre: 'action', t: b.t ?? t, action: { type: ev.id } }
   return null
 }
 
-/** Ajoute un point sur le terrain : d'abord le départ, puis l'arrivée. Un troisième clic recommence. */
-export function pointer(b: Brouillon, p: Position): Brouillon {
-  return b.de && !b.vers ? { ...b, vers: p } : { ...b, de: p, vers: undefined }
+/** Profondeur de la zone où un premier clic commence un service, en mètres depuis la ligne de fond adverse. */
+export const PROFONDEUR_SERVICE = 2.5
+
+/**
+ * Ajoute un point sur le terrain : d'abord le départ, puis l'arrivée. Un troisième clic recommence.
+ * Sans geste choisi, le départ le donne : du fond du terrain c'est un service, sinon une attaque.
+ */
+export function pointer(b: Brouillon, p: Position, t: number): Brouillon {
+  const geste = b.geste && avecTrajectoire(b.geste) ? b.geste : p[1] < PROFONDEUR_SERVICE ? 'service' : 'attaque'
+  const debut = { ...b, geste, t: b.t ?? t }
+  return b.de && !b.vers ? { ...debut, vers: p } : { ...debut, de: p, vers: undefined }
 }

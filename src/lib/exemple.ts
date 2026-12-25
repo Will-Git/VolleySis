@@ -129,6 +129,7 @@ export function matchExemple(id: string): Match {
     joueursAdverses,
     actions,
     reglages: REGLAGES_DEFAUT,
-    video: null,
+    videos: [],
+    compositions: { 1: joueurs.map((x) => x.id) },
   }
 }

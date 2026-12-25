@@ -27,12 +27,14 @@ export const nomJoueur = (j: Joueur | null | undefined) => (j ? `${j.numero}${j.
 
 /** Qui a fait l'action. Vide pour un point sans joueuse. */
 export function auteur(a: Action, m: Effectifs): string {
-  if (!defGeste(a.type)) return ''
+  if (a.type !== 'changement' && !defGeste(a.type)) return ''
   if (a.camp === 'nous') return nomJoueur(m.joueurs.find((j) => j.id === a.joueurId))
   return `Adv. ${nomJoueur(m.joueursAdverses.find((j) => j.id === a.joueurId))}`.trim()
 }
 
-export function decrire(a: Action): string {
+/** L'effectif ne sert qu'à nommer la joueuse qui sort. */
+export function decrire(a: Action, m?: Effectifs): string {
+  if (a.type === 'changement') return `entre pour ${nomJoueur(m?.joueurs.find((j) => j.id === a.sortante)) || 'une autre joueuse'}`
   const g = defGeste(a.type)
   if (!g) return EVENEMENTS.find((e) => e.id === a.type)!.libelle
   const [d, v] = [depart(a), arrivee(a)]
@@ -40,7 +42,7 @@ export function decrire(a: Action): string {
   return `${g.libelle} : ${defResultat(a)?.libelle.toLowerCase() ?? '?'}${trajet}${a.zone ? `, zone ${a.zone}` : ''}`
 }
 
-export const legende = (a: Action, m: Effectifs) => [auteur(a, m), decrire(a)].filter(Boolean).join(', ')
+export const legende = (a: Action, m: Effectifs) => [auteur(a, m), decrire(a, m)].filter(Boolean).join(', ')
 
 export function nomFichier(a: Action, m: Effectifs): string {
   const s = Math.floor(a.t)

@@ -37,7 +37,24 @@ it('accepte le tiret d’un clavier AZERTY', () => {
   expect(frapper(b, { key: '-', code: 'Digit6' }, 5, joueurs, 'nous')).toMatchObject({ t: 3, action: { resultat: '-' } })
 })
 it('garde le départ et l’arrivée', () => {
-  const b = pointer(pointer({ numero: '6', geste: 'attaque', t: 3 }, [8, 7]), [2, 15])
+  const b = pointer(pointer({ numero: '6', geste: 'attaque', t: 3 }, [8, 7], 4), [2, 15], 5)
   expect(conclure(b, '++', 9)).toMatchObject({ t: 3, action: { de: [8, 7], vers: [2, 15] } })
-  expect(pointer(b, [1, 1])).toMatchObject({ de: [1, 1], vers: undefined })
+  expect(pointer(b, [1, 1], 6)).toMatchObject({ de: [1, 1], vers: undefined })
+})
+it('reconnaît un service au départ du ballon, et garde la trajectoire si le geste change', () => {
+  const service = pointer(BROUILLON_VIDE, [2, -1], 7)
+  expect(service).toMatchObject({ geste: 'service', t: 7 })
+  expect(pointer(BROUILLON_VIDE, [8, 7.5], 7).geste).toBe('attaque')
+  // Un geste déjà choisi n'est jamais remplacé.
+  expect(pointer({ numero: '', geste: 'service', t: 1 }, [8, 7.5], 7).geste).toBe('service')
+  const e = frapper(pointer(pointer(BROUILLON_VIDE, [4, 5], 7), [2, 15], 8), { key: 's', code: 'KeyS' }, 9, [], 'eux')
+  expect(e).toMatchObject({ brouillon: { geste: 'service', de: [4, 5], vers: [2, 15] } })
+})
+it('note un changement, tout seul quand le numéro est sans ambiguïté', () => {
+  expect(taper('7c12')).toEqual({ genre: 'action', t: 10, action: { type: 'changement', entre: 12, sort: 7 } })
+  expect(taper('7c1')).toMatchObject({ genre: 'brouillon', brouillon: { entrante: '1' } })
+  const b: Brouillon = { numero: '7', geste: null, t: 3, entrante: '1' }
+  expect(frapper(b, { key: 'Enter', code: 'Enter' }, 5, joueurs, 'nous')).toMatchObject({ action: { entre: 1, sort: 7 } })
+  expect(taper('12c7')).toMatchObject({ action: { entre: 7, sort: 12 } })
+  expect(taper('c')).toMatchObject({ genre: 'erreur' })
 })

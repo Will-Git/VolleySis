@@ -332,11 +332,11 @@ export async function creerApplication({ dossier }: { dossier: string }) {
     const ancien = pourEquipe
       ? (await tousPartages()).find((x) => x.pourEquipe && x.pret && !expire(x) && x.compteId === p.compteId && x.matchId === p.matchId && x.fenetre === p.fenetre)
       : undefined
-    const moments = new Map(ancien?.analyse.actions.map((a) => [a.id, a.t]))
+    const moments = new Map(ancien?.analyse.actions.map((a) => [a.id, `${a.video ?? 0}/${a.t}`]))
     const manquants: string[] = []
     for (const a of analyse.actions) {
       if (!extraits.includes(a.id)) continue
-      const repris = moments.get(a.id) === a.t && (await link(fExtrait(ancien!.id, a.id), fExtrait(p.id, a.id)).then(() => true, () => false))
+      const repris = moments.get(a.id) === `${a.video ?? 0}/${a.t}` && (await link(fExtrait(ancien!.id, a.id), fExtrait(p.id, a.id)).then(() => true, () => false))
       if (!repris) manquants.push(a.id)
     }
     res.status(201).json({ ...(await decrire(p)), manquants })

@@ -1,6 +1,6 @@
 // Parcours complet dans un vrai navigateur : npm run build && npm run test:parcours -- video.mp4 [dossier de captures]
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { copyFile, link, mkdtemp, rm, stat } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -68,7 +68,7 @@ try {
   await p.getByRole('button', { name: 'Enregistrer' }).click()
 
   // Saisie au clavier
-  await p.getByText('Choisir une vidéo').waitFor()
+  await p.getByText('Choisir les vidéos').waitFor()
   await p.locator('.colonne-video input[type=file]').setInputFiles(video)
   await p.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 2)
   await aller(p, 10)
@@ -82,6 +82,17 @@ try {
   await p.locator('.liste li').nth(2).waitFor()
   assert.equal(await p.locator('.scores b').innerText(), '1–1')
 
+  // Changement de joueuse : la composition met les autres sur le banc
+  await p.getByRole('button', { name: 'Composition' }).click()
+  for (const n of ['Sacha', 'Camille']) await p.locator('dialog .maillots').getByText(n).click()
+  await p.getByRole('button', { name: 'Valider (2)' }).click()
+  assert.equal(await p.locator('.saisie .banc').innerText(), '12\nCharlie')
+  await p.keyboard.type('7c12')
+  await p.getByText('12 Charlie', { exact: true }).last().waitFor()
+  await p.getByText('entre pour 7 Sacha').waitFor()
+  assert.equal(await p.locator('.saisie .banc').innerText(), '7\nSacha')
+  await photo(p, '2-changement')
+
   // La lecture se met en pause pendant la saisie puis reprend
   await p.keyboard.press('Space')
   await p.waitForFunction(() => !document.querySelector('video')!.paused)
@@ -92,9 +103,10 @@ try {
 
   // Adversaire : numéro inconnu, trajectoire, type de frappe
   await aller(p, 50)
-  await p.keyboard.type('e8a')
+  await p.keyboard.type('e8')
   await pointer(p, 8, 7.5)
   await pointer(p, 1.5, 15.5)
+  assert.equal(await p.getByRole('button', { name: 'Attaque A' }).getAttribute('aria-pressed'), 'true')
   await p.getByRole('button', { name: 'Forte' }).click()
   await photo(p, '2-saisie-adversaire')
   await p.keyboard.type('4')
@@ -103,6 +115,33 @@ try {
   assert.equal(await p.locator('.scores b').innerText(), '1–2')
   await photo(p, '3-saisie')
 
+  // Un clic depuis la ligne de fond adverse note un service
+  await aller(p, 56)
+  await pointer(p, 2, -1)
+  await pointer(p, 7, 15)
+  assert.equal(await p.getByRole('button', { name: 'Service S' }).getAttribute('aria-pressed'), 'true')
+  await p.keyboard.type('2')
+  await p.getByText(/Service : facile, 1 → 1/).waitFor()
+
+  // Une deuxième vidéo, pour le set 2 : le set suit la vidéo, et une action rouvre la bonne
+  const suite = path.join(dossier, 'Match set 2.mp4')
+  await link(video, suite).catch(() => copyFile(video, suite))
+  await p.getByRole('button', { name: '+ Vidéo' }).click()
+  await p.locator('.colonne-video input[type=file]').setInputFiles(suite)
+  await p.getByRole('button', { name: 'Set 2', exact: true }).waitFor()
+  await p.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 2)
+  await aller(p, 20)
+  await p.keyboard.type('e12a4')
+  await p.getByRole('button', { name: /0:20.*12 Charlie Attaque/ }).click()
+  assert.deepEqual(await p.locator('.scores b').allInnerTexts(), ['1–2', '1–0'])
+  await photo(p, '3-deux-videos')
+  await p.getByRole('button', { name: 'Set 1', exact: true }).click()
+  await p.waitForFunction(() => (document.querySelector('video')?.readyState ?? 0) >= 2)
+  await p.getByRole('button', { name: /0:20.*12 Charlie Attaque/ }).click()
+  await p.waitForFunction(() => document.querySelector('.onglets-videos [aria-pressed=true]')?.textContent === 'Set 2' && Math.abs((document.querySelector('video')?.currentTime ?? 0) - 17.5) < 1.5)
+  await p.getByRole('button', { name: 'Garder en extrait' }).last().click()
+  await p.keyboard.type('e')
+
   // Saisie de l'adversaire, l'écran le plus chargé : tout reste visible sur iPad et sur un petit portable
   await p.keyboard.type('8a')
   for (const [l, h] of [[1180, 820], [1024, 768], [1280, 650], [820, 1180]]) {
@@ -110,6 +149,7 @@ try {
     await p.waitForTimeout(80)
     const [haut, visible, video] = await p.locator('.colonne-video').evaluate((e) => [e.scrollHeight, e.clientHeight, e.querySelector('video')!.clientHeight])
     await photo(p, `saisie-${l}x${h}`)
+    if ((await p.locator('.barre-match').evaluate((e) => e.clientHeight)) > 70) debordements.push(`${l}x${h} barre sur deux lignes`)
     if (haut > visible + 2) debordements.push(`${l}x${h} saisie : ${haut} dans ${visible}, vidéo ${video}`)
   }
   await p.keyboard.press('Escape')
@@ -118,12 +158,12 @@ try {
   // Un chiffre des statistiques rejoue le bon passage
   await p.getByRole('button', { name: 'Mon équipe' }).click()
   await p.getByRole('button', { name: /7 Sacha, attaque : point/ }).click()
-  await p.waitForFunction(() => Math.abs(document.querySelector('video')!.currentTime - 6.5) < 1.5)
+  await p.waitForFunction(() => Math.abs(document.querySelector('video')!.currentTime - 7.5) < 1.5)
   await p.getByRole('button', { name: 'Ajouter aux extraits' }).click()
   await p.getByRole('button', { name: 'Adversaire' }).click()
-  await p.locator('.fleche.cliquable').first().click({ force: true })
+  await p.locator('.fleche.cliquable').first().dispatchEvent('click')
   await p.waitForFunction(() => document.querySelector('video')!.currentTime > 45)
-  assert(Math.abs((await instant(p)) - 46.5) < 1.5)
+  assert(Math.abs((await instant(p)) - 47.5) < 1.5)
   await p.getByRole('button', { name: 'Ajouter aux extraits' }).click()
   await photo(p, '4-adversaire')
 

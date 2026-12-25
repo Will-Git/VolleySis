@@ -3,9 +3,11 @@ import { decrire, auteur, nomJoueur, temps } from '../lib/format.ts'
 import { EVENEMENTS, GESTES, changerSet, chrono, defGeste, pointsMarques, type Action, type Match, type Resultat } from '../lib/modele.ts'
 import { Pastille } from './Pastille.tsx'
 
-export function ListeActions({ match, video, modifier, aller, derniere }: {
+export function ListeActions({ match, video, iv, modifier, aller, derniere }: {
   match: Match
   video: RefObject<HTMLVideoElement | null>
+  /** Rang de la vidéo affichée. */
+  iv: number
   modifier: (f: (m: Match) => Match) => void
   aller: (a: Action) => void
   derniere: string | null
@@ -42,17 +44,17 @@ export function ListeActions({ match, video, modifier, aller, derniere }: {
                 <span className="t">{temps(a.t)}</span>
                 {a.resultat ? <Pastille code={a.resultat} /> : <i />}
                 <span className="quoi">
-                  <b>{auteur(a, match)}</b> {decrire(a)}{a.maniere && <span className="secondaire"> {a.maniere.toLowerCase()}</span>}
+                  <b>{auteur(a, match)}</b> {decrire(a, match)}{a.maniere && <span className="secondaire"> {a.maniere.toLowerCase()}</span>}
                 </span>
                 <span className={`score ${point ?? ''}`}>{score && <small>S{a.set}</small>} {score}</span>
               </button>
-              <button className="etoile" aria-pressed={!!a.extrait} aria-label="Garder en extrait" title="Garder en extrait" onClick={() => changer(a.id, { extrait: !a.extrait })}>{a.extrait ? '★' : '☆'}</button>
+              {a.type !== 'changement' && <button className="etoile" aria-pressed={!!a.extrait} aria-label="Garder en extrait" title="Garder en extrait" onClick={() => changer(a.id, { extrait: !a.extrait })}>{a.extrait ? '★' : '☆'}</button>}
               <button className="discret" aria-expanded={ouverte === a.id} onClick={() => setOuverte(ouverte === a.id ? null : a.id)}>Corriger</button>
             </div>
             {ouverte === a.id && (
               <Correction a={a} match={match} changer={(p) => changer(a.id, p)}
                 changerLeSet={(set) => modifier((m) => ({ ...m, actions: changerSet(m.actions, a.id, set) }))}
-                recaler={() => video.current && changer(a.id, { t: Math.round(video.current.currentTime * 100) / 100 })}
+                recaler={() => video.current && changer(a.id, { t: Math.round(video.current.currentTime * 100) / 100, video: iv || undefined })}
                 supprimer={() => modifier((m) => ({ ...m, actions: m.actions.filter((x) => x.id !== a.id) }))} />
             )}
           </li>
@@ -72,6 +74,21 @@ const Correction = memo(function Correction({ a, match, changer, changerLeSet, r
 }) {
   const geste = defGeste(a.type)
   const joueurs = a.camp === 'nous' ? match.joueurs : match.joueursAdverses
+  if (a.type === 'changement') {
+    const choisir = (cle: 'joueurId' | 'sortante', libelle: string) => (
+      <label>{libelle}
+        <select value={a[cle]!} onChange={(e) => changer({ [cle]: e.target.value })}>{match.joueurs.map((j) => <option key={j.id} value={j.id}>{nomJoueur(j)}</option>)}</select>
+      </label>
+    )
+    return (
+      <div className="correction">
+        {choisir('joueurId', 'Entre')}
+        {choisir('sortante', 'Sort')}
+        <button onClick={recaler}>Recaler sur la vidéo</button>
+        <button className="danger" onClick={supprimer}>Supprimer</button>
+      </div>
+    )
+  }
   return (
     <div className="correction">
       <label>Action

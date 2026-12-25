@@ -22,7 +22,7 @@ export function FormMatch({ titre, match, modeles = [], valider, fermer }: {
   const [erreur, setErreur] = useState('')
   useEffect(() => dialogue.current!.showModal(), [])
 
-  const utilises = new Set(match.actions.map((a) => a.joueurId))
+  const utilises = new Set(match.actions.flatMap((a) => [a.joueurId, a.sortante]))
   const changer = (id: string, p: Partial<Ligne>) => setLignes((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)))
   const nombre = (cle: 'pointsSet' | 'pointsDernierSet' | 'setsMax' | 'avant' | 'apres', libelle: string, min: number, max: number) => (
     <label>
@@ -63,8 +63,11 @@ export function FormMatch({ titre, match, modeles = [], valider, fermer }: {
     const numeros = pleines.map((l) => Number(l.numero))
     const double = numeros.find((n, i) => numeros.indexOf(n) !== i)
     if (double !== undefined) return setErreur(`Le numéro ${double} est utilisé deux fois.`)
+    const restantes = new Set(pleines.map((l) => l.id))
+    const compositions = m.compositions && Object.fromEntries(Object.entries(m.compositions).map(([s, l]) => [s, l.filter((j) => restantes.has(j))]))
     valider({
       ...m,
+      ...(compositions && { compositions }),
       equipe: m.equipe.trim(),
       adversaire: m.adversaire.trim(),
       joueurs: pleines.map((l) => ({ ...l, nom: l.nom.trim(), numero: Number(l.numero) })),

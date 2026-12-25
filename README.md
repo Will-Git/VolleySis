@@ -24,9 +24,14 @@ Une version récente de Chrome ou d'Edge est conseillée. La découpe des extrai
 | `F` `V` | Faute adverse, point adverse |
 | `E` | Changer d'équipe |
 | `Espace`, `←` `→` | Lecture ou pause, 3 secondes en arrière ou en avant (10 avec `Maj`) |
+| `C` | Changement : `7` `C` `12` fait entrer la 12 pour la 7 |
 | `Échap`, `Ctrl` + `Z` | Abandonner la saisie, annuler la dernière action |
 
 `7` `A` `4` note un point de la 7 en attaque. L'action garde le moment de la première touche.
+
+Pour l'adversaire, un clic sur le terrain suffit pour commencer : depuis la ligne de fond c'est un service, plus près du filet une attaque.
+
+Un match peut avoir une seule vidéo, ou une par set. Le set se lit dans le nom du fichier (« set 2 »), sinon les vidéos se suivent dans l'ordre.
 
 Le score se déduit des actions. Deux actions qui donnent un point à moins de 8 secondes d'écart, sans service entre elles, comptent pour le même échange.
 

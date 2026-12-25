@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { decrire } from '../lib/format.ts'
 import type { Action, Position } from '../lib/modele.ts'
+import { PROFONDEUR_SERVICE } from '../lib/saisie.ts'
 import { FILET, LARGEUR, LONGUEUR, MARGE, centreZone } from '../lib/terrain.ts'
 
 const LARGE = LARGEUR + 2 * MARGE
@@ -14,10 +15,12 @@ export const issue = (a: Action) => (a.resultat === '++' ? 'gagnant' : a.resulta
  * Terrain vu de dessus, adversaire en haut. `rotation` tourne l'affichage pour suivre l'angle de la caméra ;
  * les positions enregistrées ne changent pas.
  */
-export function Terrain({ rotation = 0, pointer, choisir, zones, children, etiquette }: {
+export function Terrain({ rotation = 0, pointer, service, choisir, zones, children, etiquette }: {
   rotation?: 0 | 90 | 180 | 270
   /** Clic n'importe où sur le terrain. */
   pointer?: (p: Position) => void
+  /** Montre d'où un premier clic commence un service. */
+  service?: boolean
   /** Clic sur une de nos six zones. */
   choisir?: (zone: number) => void
   /** Texte de chaque zone : numéro seul par défaut. */
@@ -51,6 +54,7 @@ export function Terrain({ rotation = 0, pointer, choisir, zones, children, etiqu
       <g ref={repere} transform={`rotate(${rotation}) translate(${-CX} ${-FILET})`}>
         <rect x={-MARGE} y={-MARGE} width={LARGE} height={LONG} className="sol" />
         <rect width={LARGEUR} height={LONGUEUR} className="surface" />
+        {service && <rect className="zone-service" x={-MARGE} y={-MARGE} width={LARGE} height={MARGE + PROFONDEUR_SERVICE} />}
         {[1, 2, 3, 4, 5, 6].map((z) => {
           const [x, y] = centreZone(z)
           const avant = z >= 2 && z <= 4
@@ -66,6 +70,8 @@ export function Terrain({ rotation = 0, pointer, choisir, zones, children, etiqu
         <path className="lignes" d={`M0 0H9V18H0Z M0 6H9 M0 12H9`} />
         <path className="filet" d="M-.6 9H9.6" />
         {texte(CX, -MARGE + 0.7, 'Adversaire', 'texte-camp')}
+        {service && texte(CX, 0.95, 'Service', 'texte-camp')}
+        {service && texte(CX, 7.4, 'Attaque', 'texte-camp')}
         {texte(CX, LONGUEUR + MARGE - 0.7, 'Nous', 'texte-camp')}
         {/* En saisie, la flèche en cours passe devant ; en analyse, les textes restent lisibles au-dessus. */}
         {pointer ? <>{textes}{children}</> : <>{children}{textes}</>}

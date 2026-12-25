@@ -9,11 +9,13 @@ import {
   Input,
   Mp4OutputFormat,
   Output,
+  type InputAudioTrack,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
 } from 'mediabunny'
 
 export interface Passage {
+  fichier: Blob
   debut: number
   fin: number
 }
@@ -32,12 +34,16 @@ export class ErreurDecoupe extends Error {}
 
 const pair = (n: number) => Math.max(2, Math.round(n / 2) * 2)
 
+interface Source {
+  images: CanvasSink
+  pisteSon: InputAudioTrack | null
+}
+
 /**
- * Découpe un ou plusieurs passages et les met bout à bout dans un seul MP4.
- * Le fichier source est lu par petits morceaux : sa taille n'a pas d'effet sur la mémoire.
+ * Découpe un ou plusieurs passages, d'une ou plusieurs vidéos, et les met bout à bout dans un seul MP4.
+ * Les fichiers sont lus par petits morceaux : leur taille n'a pas d'effet sur la mémoire.
  */
 export async function decouper(
-  fichier: Blob,
   passages: Passage[],
   { hauteurMax = 720, debit = 2_500_000, avecSon = true, signal, progression }: OptionsDecoupe = {},
 ): Promise<Blob> {
@@ -46,9 +52,16 @@ export async function decouper(
       "Ce navigateur ne sait pas découper la vidéo. Utilise une version récente de Chrome, Edge ou Safari, sur une adresse en https.",
     )
   }
-  const input = new Input({ source: new BlobSource(fichier), formats: ALL_FORMATS })
+  const inputs: Input[] = []
+  const sources = new Map<Blob, Source>()
+  let taille: { width: number; height: number } | undefined
   let output: Output | undefined
-  try {
+
+  const ouvrir = async (fichier: Blob): Promise<Source> => {
+    const connue = sources.get(fichier)
+    if (connue) return connue
+    const input = new Input({ source: new BlobSource(fichier), formats: ALL_FORMATS })
+    inputs.push(input)
     const piste = await input.getPrimaryVideoTrack()
     if (!piste) throw new ErreurDecoupe('Ce fichier ne contient pas de vidéo.')
     if (!(await piste.canDecode())) {
@@ -56,33 +69,43 @@ export async function decouper(
         'Ce navigateur ne sait pas décoder cette vidéo. Convertis-la en MP4 (H.264) puis réessaie.',
       )
     }
-    const echelle = Math.min(1, hauteurMax / piste.displayHeight)
-    const width = pair(piste.displayWidth * echelle)
-    const height = pair(piste.displayHeight * echelle)
+    // La première vidéo fixe le format de sortie ; les autres s'y inscrivent sans déformation.
+    if (!taille) {
+      const echelle = Math.min(1, hauteurMax / piste.displayHeight)
+      taille = { width: pair(piste.displayWidth * echelle), height: pair(piste.displayHeight * echelle) }
+    }
+    const pisteSon = avecSon ? await input.getPrimaryAudioTrack() : null
+    const source: Source = {
+      images: new CanvasSink(piste, { ...taille, fit: 'contain', poolSize: 2 }),
+      pisteSon: pisteSon && (await pisteSon.canDecode()) ? pisteSon : null,
+    }
+    sources.set(fichier, source)
+    return source
+  }
 
+  try {
+    for (const p of passages) await ouvrir(p.fichier)
+    if (!taille) throw new ErreurDecoupe('Aucun passage à découper.')
+    const { width, height } = taille
     const codec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width, height, bitrate: debit })
     if (!codec) throw new ErreurDecoupe("Ce navigateur ne sait pas encoder d'extraits vidéo.")
 
     const cible = new BufferTarget()
     output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: cible })
-
-    const images = new CanvasSink(piste, { width, height, fit: 'fill', poolSize: 2 })
     const toile = new OffscreenCanvas(width, height)
     const contexte = toile.getContext('2d', { alpha: false })!
     const sortieVideo = new CanvasSource(toile, { codec, bitrate: debit, keyFrameInterval: 2 })
     output.addVideoTrack(sortieVideo)
 
-    let sonSource: AudioSampleSink | undefined
     let sortieSon: AudioSampleSource | undefined
-    const pisteSon = avecSon ? await input.getPrimaryAudioTrack() : null
-    if (pisteSon && (await pisteSon.canDecode())) {
+    const modele = [...sources.values()].find((s) => s.pisteSon)?.pisteSon
+    if (modele) {
       const codecSon = await getFirstEncodableAudioCodec(['aac', 'opus'], {
-        numberOfChannels: pisteSon.numberOfChannels,
-        sampleRate: pisteSon.sampleRate,
+        numberOfChannels: modele.numberOfChannels,
+        sampleRate: modele.sampleRate,
         bitrate: 96_000,
       })
       if (codecSon) {
-        sonSource = new AudioSampleSink(pisteSon)
         sortieSon = new AudioSampleSource({ codec: codecSon, bitrate: 96_000 })
         output.addAudioTrack(sortieSon)
       }
@@ -92,7 +115,8 @@ export async function decouper(
     const total = passages.reduce((s, p) => s + p.fin - p.debut, 0)
     let decalage = 0
 
-    for (const { debut, fin } of passages) {
+    for (const { fichier, debut, fin } of passages) {
+      const { images, pisteSon } = await ouvrir(fichier)
       const base = decalage
       let finReelle = base
 
@@ -110,8 +134,9 @@ export async function decouper(
         }
       }
       const son = async () => {
-        if (!sonSource || !sortieSon) return
-        for await (const echantillon of sonSource.samples(debut, fin)) {
+        // Un même MP4 ne mélange pas deux formats de son : une vidéo au format différent reste muette.
+        if (!sortieSon || !pisteSon || pisteSon.sampleRate !== modele!.sampleRate || pisteSon.numberOfChannels !== modele!.numberOfChannels) return
+        for await (const echantillon of new AudioSampleSink(pisteSon).samples(debut, fin)) {
           try {
             signal?.throwIfAborted()
             const t = echantillon.timestamp - debut
@@ -135,6 +160,6 @@ export async function decouper(
     if (output && output.state !== 'finalized') await output.cancel().catch(() => {})
     throw e
   } finally {
-    input.dispose()
+    for (const i of inputs) i.dispose()
   }
 }

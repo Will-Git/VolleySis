@@ -1,4 +1,4 @@
-import { resumer, type AnalysePartagee, type CompteResume, type ContenuPartage, type EquipePartagee, type LienEquipe, type Match, type Partage, type ResumeMatch } from './modele.ts'
+import { PREMIERE_VIDEO, migrer, resumer, type AnalysePartagee, type CompteResume, type ContenuPartage, type EquipePartagee, type LienEquipe, type Match, type Partage, type ResumeMatch } from './modele.ts'
 
 declare const __ESSAI__: boolean
 /** Version « essai » : un fichier HTML seul, tout reste dans le navigateur, pas de partage. */
@@ -59,10 +59,15 @@ async function idb<T>(magasin: string, mode: IDBTransactionMode, f: (s: IDBObjec
 }
 
 export const videos = {
-  memoriser: (matchId: string, h: FileSystemFileHandle) => idb('videos', 'readwrite', (s) => s.put(h, matchId)).catch(() => {}),
-  retrouver: (matchId: string) =>
-    idb<FileSystemFileHandle | undefined>('videos', 'readonly', (s) => s.get(matchId)).catch(() => undefined),
-  oublier: (matchId: string) => idb('videos', 'readwrite', (s) => s.delete(matchId)).catch(() => {}),
+  memoriser: (matchId: string, videoId: string, h: FileSystemFileHandle) =>
+    idb('videos', 'readwrite', (s) => s.put(h, `${matchId}/${videoId}`)).catch(() => {}),
+  /** Les anciens matchs rangent leur unique vidéo sous l'identifiant du match. */
+  retrouver: (matchId: string, videoId: string) =>
+    idb<FileSystemFileHandle | undefined>('videos', 'readonly', (s) => s.get(`${matchId}/${videoId}`))
+      .then((h) => h ?? (videoId === PREMIERE_VIDEO ? idb<FileSystemFileHandle | undefined>('videos', 'readonly', (s) => s.get(matchId)) : undefined))
+      .catch(() => undefined),
+  oublier: (matchId: string) =>
+    idb('videos', 'readwrite', (s) => s.delete(IDBKeyRange.bound(matchId, `${matchId}/\uffff`))).catch(() => {}),
 }
 
 // --- Matchs
@@ -72,7 +77,7 @@ const locaux = {
   lire: async (id: string) => {
     const m = await idb<Match | undefined>('matchs', 'readonly', (s) => s.get(id))
     if (!m) throw new ErreurApi(404, 'Ce match n’existe pas.')
-    return m
+    return migrer(m)
   },
   enregistrer: async (m: Match) => {
     const suivant = { ...m, version: m.version + 1, modifieLe: new Date().toISOString() }
@@ -83,7 +88,7 @@ const locaux = {
 }
 const distants: typeof locaux = {
   lister: () => api<ResumeMatch[]>('matchs'),
-  lire: (id) => api<Match>(`matchs/${id}`),
+  lire: async (id) => migrer(await api<Match>(`matchs/${id}`)),
   enregistrer: (m) => api(`matchs/${m.id}`, json('PUT', m)),
   supprimer: (id) => api(`matchs/${id}`, { method: 'DELETE' }),
 }

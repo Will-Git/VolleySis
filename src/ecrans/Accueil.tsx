@@ -45,7 +45,7 @@ export function Accueil({ identifiant, admin, deconnecter }: { identifiant: stri
       joueursAdverses: [],
       actions: [],
       reglages: dernier?.reglages ?? REGLAGES_DEFAUT,
-      video: null,
+      videos: [],
     })
   }
   const importer = async (f: File) => {
