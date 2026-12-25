@@ -1,81 +1,93 @@
 # VolleySis
 
-Analyse de matchs de volley à partir de la vidéo, dans le navigateur.
+Volleyball match analysis from the video, in the browser.
 
-- **La vidéo reste sur ton ordinateur.** Le navigateur la lit directement, même si elle pèse plusieurs gigaoctets.
-- **Ton équipe :** service, réception, passe, attaque, bloc et défense, joueuse par joueuse et set par set.
-- **L'adversaire :** départ et arrivée de chaque service et de chaque attaque sur un terrain, avec le type de frappe.
-- **Un chiffre, des images :** un clic sur une statistique rejoue les passages concernés.
-- **Un lien pour les joueuses :** il regroupe les matchs publiés de l'équipe. Chacune choisit son nom pour voir ses statistiques et ses extraits, ou regarde celles de toute l'équipe. Un code d'accès est possible, et l'analyse de l'adversaire n'y figure jamais.
-- **Un lien par match,** si tu préfères : statistiques seules, ou avec des extraits.
-- **Des extraits légers :** ils sont découpés sur ton ordinateur. Seuls ces extraits sont envoyés au serveur, et ils peuvent s'effacer après un délai.
-- **Un compte par entraîneur,** sur invitation. Chacun ne voit que ses matchs.
+- **The video stays on your computer.** The browser reads it directly, even when it weighs several gigabytes.
+- **Your team:** serve, reception, setting, attack, block and dig, player by player and set by set.
+- **The opponent:** start and end of every serve and attack on a court, with the type of hit.
+- **From a figure to the video:** click a statistic to watch the passages behind it.
+- **A link for the players:** it gathers the published matches of the team. Each player picks her name to see her statistics and clips, or looks at those of the whole team. It can ask for an access code, and never shows the opponent analysis.
+- **A link per match,** if you prefer: statistics only, or with clips.
+- **Light clips:** they are cut on your computer. Only these clips are sent to the server, and they can expire after a while.
+- **An account per coach,** by invitation. Everyone only sees their own matches.
+- **In French and English,** and ready for [other languages](#add-a-language).
 
-## Navigateur
+## Browser
 
-Une version récente de Chrome ou d'Edge est conseillée. La découpe des extraits demande WebCodecs et une adresse en `https` (ou `localhost`). Les vidéos MP4 en H.264 passent partout ; le HEVC des téléphones dépend de l'ordinateur.
+A recent version of Chrome or Edge is recommended. Cutting clips needs WebCodecs and an `https` address (or `localhost`). MP4 videos in H.264 work everywhere; HEVC videos from phones depend on the computer.
 
-## Saisie
+## Recording a match
 
-| Touche | Effet |
+| Key | Effect |
 | --- | --- |
-| Chiffres | Numéro de la joueuse, puis résultat une fois le geste choisi |
-| `S` `R` `P` `A` `B` `D` | Service, réception, passe, attaque, bloc, défense |
-| `F` `V` | Faute adverse, point adverse |
-| `E` | Changer d'équipe |
-| `Espace`, `←` `→` | Lecture ou pause, 3 secondes en arrière ou en avant (10 avec `Maj`) |
-| `C` | Changement : `7` `C` `12` fait entrer la 12 pour la 7 |
-| `Échap`, `Ctrl` + `Z` | Abandonner la saisie, annuler la dernière action |
+| Digits | Number of the player, then the result once the skill is chosen |
+| `S` `R` `P` `A` `B` `D` | Serve, reception, set (pass), attack, block, dig |
+| `F` `V` | Opponent error, opponent point |
+| `E` | Switch teams |
+| `Space`, `←` `→` | Play or pause, 3 seconds back or forward (10 with `Shift`) |
+| `C` | Substitution: with `7` `C` `12`, number 12 comes in for 7 |
+| `Esc`, `Ctrl` + `Z` | Drop the entry, undo the last action |
 
-`7` `A` `4` note un point de la 7 en attaque. L'action garde le moment de la première touche.
+`7` `A` `4` records a kill by number 7. The action keeps the time of the first key.
 
-Pour l'adversaire, un clic sur le terrain suffit pour commencer : depuis la ligne de fond c'est un service, plus près du filet une attaque.
+Choose the lineup at the start of a set: only the players on the court can then be picked. Substitutes come in with a substitution, and take the place of the player going out.
 
-Un match peut avoir une seule vidéo, ou une par set. Le set se lit dans le nom du fichier (« set 2 »), sinon les vidéos se suivent dans l'ordre.
+For the opponent, a click on the court is enough to start: from the end line it is a serve, closer to the net an attack.
 
-Le score se déduit des actions. Deux actions qui donnent un point à moins de 8 secondes d'écart, sans service entre elles, comptent pour le même échange.
+A match can have a single video, or one per set. The set is read from the file name ("set 2"), otherwise the videos follow one another in order.
 
-## Installer sur un serveur
+The score comes from the actions. Two actions giving a point less than 8 seconds apart, without a serve in between, count as the same rally.
 
-Il faut un serveur Linux avec Docker, et un nom de domaine dont l'enregistrement A pointe vers lui.
+## Statistics
+
+The success rate of a skill is `positive ÷ (positive + negative)`. `+` and `++` are positive, `−` is negative (and so is a late block), and `0` does not count. Reception shows an average out of 3 instead. Both are computed in one place, `src/lib/stats.ts`.
+
+## Install on a server
+
+You need a Linux server with Docker, and a domain name whose A record points to it.
 
 ```sh
-cp .env.exemple .env      # puis indique ton domaine dans .env
+cp .env.example .env      # then set your domain in .env
 docker compose up -d --build
 docker compose logs volleysis
 ```
 
-Le journal affiche un lien, valable 7 jours, pour créer le premier compte. Ce compte est administrateur : il invite les autres entraîneurs depuis la page d'accueil.
+The log shows a link, valid for 7 days, to create the first account. This account is the administrator: it invites the other coaches from the home page.
 
-**Mettre à jour :** `git pull && docker compose up -d --build`
+**Update:** `git pull && docker compose up -d --build`
 
-**Sauvegarder** les matchs, les comptes et les extraits partagés :
+**Back up** the matches, the accounts and the shared clips:
 
 ```sh
-docker compose exec -T volleysis tar czf - -C /donnees . > volleysis-$(date +%F).tar.gz
+docker compose exec -T volleysis tar czf - -C /data . > volleysis-$(date +%F).tar.gz
 ```
 
-## Développer
+## Develop
 
-Node.js 22.18 ou plus récent.
+Node.js 22.18 or later.
 
 ```sh
 npm install
-npm run serveur           # API sur le port 3000
-npm run dev               # interface, avec rechargement automatique
+npm run server            # API on port 3000
+npm run dev               # interface, with live reload
 npm test
-npm run build && npm run test:parcours -- une-video.mp4
-npm run build:essai       # un seul fichier HTML, sans serveur ni partage
+npm run build && npm run test:walkthrough -- a-video.mp4
+npm run build:trial       # a single HTML file, without server or sharing
 ```
 
-- `src/lib` : modèle de données, statistiques, saisie au clavier et découpe vidéo, sans interface.
-- `src/composants`, `src/ecrans` : interface React.
-- `server` : API Express. Les données sont des fichiers JSON, un dossier par compte.
+- `src/lib`: data model, statistics, keyboard entry and video cutting, without interface.
+- `src/components`, `src/pages`: React interface.
+- `src/i18n`: translations.
+- `server`: Express API. The data are JSON files, one folder per account.
 
-## Contribuer et licence
+### Add a language
 
-Les propositions passent par une pull request.
+The English text in the code is the key of each translation. Copy `src/i18n/fr.ts`, translate the values, then list the new dictionary in `src/i18n/index.ts`. A missing text falls back to English.
 
-VolleySis est distribué sous licence [AGPL-3.0](LICENSE). Si tu mets en ligne une version modifiée, tu dois en proposer le code source à ses utilisateurs : pense à adapter le lien dans `src/composants/CodeSource.tsx`.
+## Contributing and licence
 
-La découpe vidéo utilise [Mediabunny](https://mediabunny.dev) (MPL-2.0).
+Changes go through a pull request.
+
+VolleySis is distributed under the [AGPL-3.0](LICENSE) licence. If you put a modified version online, you must offer its source code to its users: remember to change the link in `src/components/Footer.tsx`.
+
+Video cutting uses [Mediabunny](https://mediabunny.dev) (MPL-2.0).

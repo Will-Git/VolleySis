@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActionList } from '../components/ActionList.tsx'
+import { Clips } from '../components/Clips.tsx'
+import { ConfirmButton } from '../components/ConfirmButton.tsx'
+import { EntryPanel } from '../components/EntryPanel.tsx'
+import { Logo } from '../components/Logo.tsx'
+import { MatchForm } from '../components/MatchForm.tsx'
+import { OpponentAnalysis } from '../components/OpponentAnalysis.tsx'
+import { PlaylistControls } from '../components/PlaylistControls.tsx'
+import { Statistics } from '../components/Statistics.tsx'
+import { LineupDialog, VideoManager, VideoTabs } from '../components/Videos.tsx'
+import { t } from '../i18n/index.ts'
+import { download } from '../lib/download.ts'
+import type { ActionEntry } from '../lib/entry.ts'
+import { fileSize } from '../lib/format.ts'
+import { addVideos, chrono, clipRange, lineupFor, playersOnCourt, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
+import { TRIAL, matches, videoFiles } from '../lib/storage.ts'
+import { useMatch, type SaveState } from '../lib/useMatch.ts'
+
+type Tab = 'entry' | 'stats' | 'opponent' | 'clips'
+const STATES: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', error: 'Not saved, trying again…', conflict: 'Changed elsewhere' }
+
+// Not yet part of the TypeScript library.
+type PermissionHandle = FileSystemFileHandle & Record<'queryPermission' | 'requestPermission', (o: { mode: 'read' }) => Promise<PermissionState>>
+type FilePicker = (o: object) => Promise<FileSystemFileHandle[]>
+
+export function MatchPage({ id }: { id: string }) {
+  const { match, state, error, update, save } = useMatch(id)
+  const [tab, setTab] = useState<Tab>('entry')
+  const [editing, setEditing] = useState(false)
+  const [files, setFiles] = useState<Record<string, File>>({})
+  const [known, setKnown] = useState<Record<string, FileSystemFileHandle>>({})
+  const [url, setUrl] = useState('')
+  const [videoAlert, setVideoAlert] = useState('')
+  /** Video on screen, by id: its index changes when another one is added before it. */
+  const [videoId, setVideoId] = useState('')
+  const [dialog, setDialog] = useState<'videos' | 'lineup' | null>(null)
+  const [playlist, setPlaylist] = useState<{ title: string; actions: Action[]; i: number } | null>(null)
+  const [latest, setLatest] = useState<string | null>(null)
+  const [courtSlot, setCourtSlot] = useState<HTMLElement | null>(null)
+  const [, refresh] = useState(0)
+  const video = useRef<HTMLVideoElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  /** Where to go in the video being loaded. */
+  const pending = useRef<{ t: number; play: boolean } | null>(null)
+  const positions = useRef<Record<string, number>>({})
+
+  const videos = match?.videos ?? []
+  const vi = Math.max(0, videos.findIndex((v) => v.id === videoId))
+  const current = videos[vi]
+  const file = current && files[current.id]
+
+  // Finds the videos opened before, and reopens those the browser still allows.
+  const ids = videos.map((v) => v.id).join()
+  useEffect(() => {
+    let alive = true
+    for (const videoId of ids.split(',').filter(Boolean)) void videoFiles.find(id, videoId).then(async (h) => {
+      if (!h || !alive) return
+      setKnown((c) => ({ [videoId]: h, ...c }))
+      if ((await (h as PermissionHandle).queryPermission({ mode: 'read' })) !== 'granted') return
+      const f = await h.getFile()
+      if (alive) setFiles((x) => ({ [videoId]: f, ...x }))
+    }).catch(() => {})
+    return () => void (alive = false)
+  }, [id, ids])
+  useEffect(() => {
+    if (!file) return setUrl('')
+    const u = URL.createObjectURL(file)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+  useEffect(() => {
+    if (match) document.title = `${match.team} – ${match.opponent}`
+  }, [match?.team, match?.opponent])
+
+  const rememberPosition = () => {
+    if (current && video.current) positions.current[current.id] = video.current.currentTime
+  }
+  const show = (i: number) => {
+    const v = videos[i]
+    if (!v || i === vi) return
+    rememberPosition()
+    pending.current ??= { t: positions.current[v.id] ?? 0, play: false }
+    setVideoAlert('')
+    setVideoId(v.id)
+  }
+  /** Sorts the chosen files: a known video is reopened, the others are added to the match. */
+  const receive = (received: { file: File; handle?: FileSystemFileHandle }[], target?: Video) => {
+    if (!match || !received.length) return
+    setVideoAlert('')
+    const placed = received.map((r) => {
+      const same = match.videos.find((v) => v.name === r.file.name && v.size === r.file.size)
+      return { ...r, id: same?.id ?? (target && received.length === 1 ? target.id : crypto.randomUUID()) }
+    })
+    const only = placed.length === 1 ? placed[0] : null
+    if (target && only?.id === target.id && only.file.size !== target.size) {
+      const used = match.actions.some((a) => (a.video ?? 0) === vi)
+      if (used) setVideoAlert(t('This is not the file used to record the actions ({name}, {size}). The recorded times may be off.', { name: target.name, size: fileSize(target.size) }))
+      else update((m) => ({ ...m, videos: m.videos.map((v) => (v.id === target.id ? { ...v, name: only.file.name, size: only.file.size } : v)) }))
+    }
+    const added = placed.filter((p) => !match.videos.some((v) => v.id === p.id))
+    if (added.length) update((m) => addVideos(m, added.map((p) => ({ id: p.id, name: p.file.name, size: p.file.size }))))
+    setFiles((x) => ({ ...x, ...Object.fromEntries(placed.map((p) => [p.id, p.file])) }))
+    for (const p of placed) if (p.handle) void videoFiles.remember(id, p.id, p.handle)
+    // A video added alone is shown; several at once leave the first one on screen.
+    if (only && match.videos.length) {
+      rememberPosition()
+      setVideoId(only.id)
+    }
+  }
+  const pickTarget = useRef<Video | undefined>(undefined)
+  const pick = async (target?: Video) => {
+    pickTarget.current = target
+    const picker = (window as { showOpenFilePicker?: FilePicker }).showOpenFilePicker
+    if (!picker) return fileInput.current!.click()
+    try {
+      const l = await picker({ multiple: true, types: [{ description: t('Video'), accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.mkv', '.webm'] } }] })
+      receive(await Promise.all(l.map(async (handle) => ({ file: await handle.getFile(), handle }))), target)
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') fileInput.current!.click()
+    }
+  }
+  const toReopen = videos.filter((v) => known[v.id] && !files[v.id])
+  const reopen = async () => {
+    // The browser asks for one video at a time: the one on screen goes first.
+    for (const v of [...toReopen].sort((a, b) => Number(b.id === current?.id) - Number(a.id === current?.id))) {
+      try {
+        const h = known[v.id] as PermissionHandle
+        if ((await h.requestPermission({ mode: 'read' })) !== 'granted') return
+        const f = await h.getFile()
+        setFiles((x) => ({ ...x, [v.id]: f }))
+      } catch (e) {
+        // Another request may need another click: the video stays on offer.
+        if ((e as Error).name === 'SecurityError') return
+        setKnown(({ [v.id]: _, ...rest }) => rest)
+        setVideoAlert(t('{name} was moved or deleted. Choose it again.', { name: v.name }))
+      }
+    }
+  }
+
+  const settings = match?.settings
+  const seek = (a: Action) => {
+    if (!settings) return
+    const { start } = clipRange(a, settings)
+    const i = a.video ?? 0
+    pending.current = { t: start, play: true }
+    if (i !== vi) return show(i)
+    const v = video.current
+    if (!v || !v.readyState) return
+    pending.current = null
+    v.currentTime = start
+    v.play().catch(() => {})
+  }
+  const onLoaded = () => {
+    const [v, where] = [video.current!, pending.current]
+    pending.current = null
+    if (!where) return
+    v.currentTime = where.t
+    if (where.play) v.play().catch(() => {})
+  }
+
+  const play = (actions: Action[], title: string) => {
+    const l = chrono(actions)
+    setPlaylist({ title, actions: l, i: 0 })
+    if (l[0]) seek(l[0])
+  }
+  const goTo = (i: number) => {
+    if (!playlist?.actions[i]) return
+    setPlaylist({ ...playlist, i })
+    seek(playlist.actions[i])
+  }
+
+  /** Set and players at the time shown by the video. Recorded times are rounded: round up to include them. */
+  const situation = () => {
+    if (!match) return null
+    const here = { t: Math.ceil((video.current?.currentTime ?? 0) * 100) / 100, video: vi }
+    const set = setAt(here, match)
+    return { set, onCourt: playersOnCourt(match, set, here) }
+  }
+  const now = situation()
+
+  const onTime = () => {
+    const v = video.current
+    // The list of players follows the video: refresh when a recorded substitution or a new set goes by.
+    if (JSON.stringify(situation()) !== JSON.stringify(now)) refresh((n) => n + 1)
+    const a = playlist?.actions[playlist.i]
+    if (!v || !a || v.seeking || !match || pending.current || (a.video ?? 0) !== vi) return
+    const { start, end } = clipRange(a, match.settings, v.duration)
+    // The person moved elsewhere in the video: stop the playlist.
+    if (v.currentTime < start - 1.5 || v.currentTime > end + 1.5) setPlaylist(null)
+    else if (v.currentTime >= end && !v.paused) {
+      if (playlist.i + 1 < playlist.actions.length) goTo(playlist.i + 1)
+      else v.pause()
+    }
+  }
+
+  const record = useCallback((entry: ActionEntry, time: number, side: Side, set: number | null) => {
+    const newId = crypto.randomUUID()
+    update((m) => {
+      const common = { id: newId, t: Math.round(time * 100) / 100, ...(vi && { video: vi }), set: set ?? setAt({ t: time, video: vi }, m) }
+      if (entry.type === 'substitution') {
+        const playerId = (n: number) => m.players.find((p) => p.number === n)!.id
+        return { ...m, actions: [...m.actions, { ...common, side: 'us', type: 'substitution', playerId: playerId(entry.incoming), outId: playerId(entry.outgoing), result: null }] }
+      }
+      if (!('number' in entry))
+        return { ...m, actions: [...m.actions, { ...common, side: 'us', type: entry.type, playerId: null, result: null }] }
+      const { number, ...skill } = entry
+      const roster = side === 'us' ? m.players : m.opponentPlayers
+      const same = roster.find((p) => p.number === number)
+      // An opponent joins the roster the first time her number is recorded.
+      const added: Player[] = same || number === null ? [] : [{ id: crypto.randomUUID(), number, name: '', position: '' }]
+      return {
+        ...m,
+        opponentPlayers: [...m.opponentPlayers, ...added].sort((a, b) => a.number - b.number),
+        actions: [...m.actions, { ...common, side, ...skill, playerId: (same ?? added[0])?.id ?? null }],
+      }
+    })
+    setLatest(newId)
+  }, [update, vi])
+  const undo = useCallback(() => {
+    // Actions are stored in the order they were recorded: the last one is the latest.
+    update((m) => ({ ...m, actions: m.actions.slice(0, -1) }))
+    setLatest(null)
+  }, [update])
+  const stopPlaylist = useCallback(() => setPlaylist(null), [])
+
+  const sets = useMemo(() => scores(match?.actions ?? []), [match?.actions])
+
+  if (error) return <p className="centered alert">{t(error)} <a href="#/">{t('Back to the matches')}</a></p>
+  if (!match || !now) return null
+
+  const remove = async () => {
+    await save().catch(() => {})
+    await matches.remove(id)
+    await videoFiles.forget(id)
+    location.hash = '#/'
+  }
+  const keep = (list: Action[]) => {
+    const ids = new Set(list.map((a) => a.id))
+    update((m) => ({ ...m, actions: m.actions.map((a) => (ids.has(a.id) ? { ...a, clip: true } : a)) }))
+  }
+  const clipCount = match.actions.filter((a) => a.clip).length
+  const toKeep = playlist?.actions.filter((a) => !match.actions.find((x) => x.id === a.id)?.clip) ?? []
+  const tabs = [
+    ['entry', t('Recording')],
+    ['stats', t('My team')],
+    ['opponent', t('Opponent')],
+    ['clips', `${t('Clips')}${clipCount ? ` (${clipCount})` : ''}`],
+  ] as const
+
+  return (
+    <main className={`match tab-${tab} ${playlist ? 'playing' : ''}`}>
+      <header className="match-bar">
+        <a href="#/" aria-label={t('Back to the matches')}><Logo /></a>
+        <h1>{match.team} – {match.opponent}</h1>
+        <div className="scores">
+          {sets.map((s) => <span key={s.set}><small>{t('Set {n}', { n: s.set })}</small><b>{s.us}–{s.them}</b></span>)}
+        </div>
+        <nav>
+          {tabs.map(([x, label]) => <button key={x} aria-pressed={tab === x} onClick={() => setTab(x)}>{label}</button>)}
+        </nav>
+        <span className={`save-state ${state}`} role="status">{t(STATES[state])}</span>
+        <details className="menu">
+          <summary>{t('Match')}</summary>
+          <div>
+            <button onClick={() => setEditing(true)}>{t('Edit the roster and the format')}</button>
+            <button onClick={() => pick()}>{t('Add videos')}</button>
+            {videos.length > 0 && <button onClick={() => setDialog('videos')}>{t('Manage the videos')}</button>}
+            <button onClick={() => window.print()}>{t('Print or save as PDF')}</button>
+            <button onClick={() => download(new Blob([JSON.stringify(match)], { type: 'application/json' }), `volleysis_${match.date}_${match.opponent}.json`)}>{t('Export the match data')}</button>
+            <ConfirmButton label={t('Delete the match')} confirmation={TRIAL ? t('Confirm the deletion') : t('Delete the match and its shares')} onConfirm={remove} />
+          </div>
+        </details>
+      </header>
+      {state === 'conflict' && (
+        <p className="alert" role="alert">
+          {t('This match was changed in another tab or on another device. Your latest changes here are not saved.')} <button onClick={() => location.reload()}>{t('Load the latest version')}</button>
+        </p>
+      )}
+      <div className="layout">
+        <section className="video-column">
+          <VideoTabs videos={videos} current={vi} open={new Set(Object.keys(files))} onAdd={() => pick()} onManage={() => setDialog('videos')} onPick={(i) => {
+            setPlaylist(null)
+            pending.current = null
+            show(i)
+          }} />
+          {url ? (
+            <video ref={video} src={url} controls playsInline preload="auto" onTimeUpdate={onTime} onSeeked={() => refresh((n) => n + 1)}
+              onLoadedMetadata={onLoaded}
+              onError={() => setVideoAlert(t('This browser cannot play this video. Try Chrome, or convert the video to MP4 (H.264).'))} />
+          ) : (
+            <div className="no-video" onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+              e.preventDefault()
+              receive([...e.dataTransfer.files].map((file) => ({ file })), current)
+            }}>
+              <p>{current ? t('Set {n}: {video}', { n: current.set, video: current.name }) : t('Open the match video, or one video per set.')}</p>
+              <div className="actions">
+                {toReopen.length > 0 && <button className="primary" onClick={reopen}>{toReopen.length > 1 ? t('Reopen the {n} videos', { n: toReopen.length }) : t('Reopen {name}', { name: toReopen[0].name })}</button>}
+                <button className={toReopen.length ? '' : 'primary'} onClick={() => pick(current)}>{current ? t('Choose the file') : t('Choose the videos')}</button>
+              </div>
+              <p className="muted">{!current && t('You can select several at once.')} {t('They stay on your computer.')}</p>
+            </div>
+          )}
+          <input ref={fileInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => {
+            const l = [...(e.target.files ?? [])].map((file) => ({ file }))
+            e.target.value = ''
+            receive(l, pickTarget.current)
+          }} />
+          {videoAlert && <p className="alert" role="alert">{videoAlert}</p>}
+          {playlist && (
+            <div className="playlist">
+              <PlaylistControls title={playlist.title} i={playlist.i} total={playlist.actions.length} goTo={goTo} />
+              <div className="playlist-controls">
+                {toKeep.length > 0
+                  ? <button onClick={() => keep(playlist.actions)}>{t('Add to the clips')}</button>
+                  : <span className="muted">{t('In the clips')}</span>}
+                <button className="quiet" onClick={stopPlaylist}>{t('Close')}</button>
+              </div>
+            </div>
+          )}
+          {tab === 'entry' && (
+            <EntryPanel match={match} video={video} active={!!url && !editing && !dialog} videoId={current?.id ?? ''} courtSlot={courtSlot}
+              expectedSet={now.set} onCourt={now.onCourt} onLineup={() => setDialog('lineup')} onRecord={record} onUndo={undo} onStart={stopPlaylist} />
+          )}
+        </section>
+        <section className="data-column">
+          {tab === 'entry' && <div ref={setCourtSlot} />}
+          {tab === 'entry' && <ActionList match={match} video={video} videoIndex={vi} update={update} latest={latest} goTo={(a) => {
+            setPlaylist(null)
+            seek(a)
+          }} />}
+          {tab === 'stats' && <Statistics players={match.players} actions={match.actions} sets={sets} side="us" onPlay={play} />}
+          {tab === 'opponent' && <OpponentAnalysis players={match.opponentPlayers} actions={match.actions} sets={sets} onPlay={play} />}
+          {tab === 'clips' && <Clips match={match} fileOf={(a) => files[match.videos[a.video ?? 0]?.id]} update={update} save={save} onPlay={play} />}
+        </section>
+      </div>
+      {dialog === 'videos' && <VideoManager match={match} update={update} onClose={() => setDialog(null)} />}
+      {dialog === 'lineup' && <LineupDialog match={match} set={now.set} initial={lineupFor(match, now.set)} onClose={() => setDialog(null)} onSubmit={(l) => {
+        update((m) => ({ ...m, lineups: { ...m.lineups, [now.set]: l } }))
+        setDialog(null)
+      }} />}
+      {editing && <MatchForm title={t('Edit the match')} match={match} onClose={() => setEditing(false)} onSubmit={({ team, opponent, date, players, lineups, settings }) => {
+        update((x) => ({ ...x, team, opponent, date, players, lineups, settings }))
+        setEditing(false)
+      }} />}
+    </main>
+  )
+}

@@ -1,6 +1,6 @@
 node_modules/
 dist/
-dist-essai/
-donnees/
+dist-trial/
+data/
 .env
 *.log

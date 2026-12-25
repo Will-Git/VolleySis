@@ -1,75 +1,84 @@
-import { GESTES, type Action, type Camp, type Geste, type Joueur, type Resultat } from './modele.ts'
-import { destination, zoneDe, type Destination } from './terrain.ts'
+import { formatNumber } from '../i18n/index.ts'
+import { destination, zoneOf, type Destination } from './court.ts'
+import { SKILLS, type Action, type Player, type Result, type Side, type Skill } from './model.ts'
 
-export type ParGeste = Record<Geste, Action[]>
-export interface LigneStats {
-  joueur: Joueur | null
-  gestes: ParGeste
+export type BySkill = Record<Skill, Action[]>
+export interface StatLine {
+  player: Player | null
+  skills: BySkill
 }
 
-function ligne(joueur: Joueur | null, actions: Action[]): LigneStats {
-  const gestes = Object.fromEntries(GESTES.map((g) => [g.id, actions.filter((a) => a.type === g.id)])) as ParGeste
-  return { joueur, gestes }
+function line(player: Player | null, actions: Action[]): StatLine {
+  const skills = Object.fromEntries(SKILLS.map((s) => [s.id, actions.filter((a) => a.type === s.id)])) as BySkill
+  return { player, skills }
 }
 
-/** Une ligne par joueuse qui a joué, et le total de l'équipe. Les actions sans numéro ne comptent que dans le total. */
-export function statistiques(joueurs: Joueur[], actions: Action[], camp: Camp) {
-  const siennes = actions.filter((a) => a.camp === camp && GESTES.some((g) => g.id === a.type))
+/** One line per player who played, and the team total. Actions without a number only count in the total. */
+export function statistics(players: Player[], actions: Action[], side: Side) {
+  const theirs = actions.filter((a) => a.side === side && SKILLS.some((s) => s.id === a.type))
   return {
-    lignes: joueurs.map((j) => ligne(j, siennes.filter((a) => a.joueurId === j.id))).filter((l) => GESTES.some((g) => l.gestes[g.id].length)),
-    total: ligne(null, siennes),
+    lines: players.map((p) => line(p, theirs.filter((a) => a.playerId === p.id))).filter((l) => SKILLS.some((s) => l.skills[s.id].length)),
+    total: line(null, theirs),
   }
 }
 
-export const avec = (actions: Action[], ...codes: Resultat[]) =>
-  actions.filter((a) => a.resultat !== null && codes.includes(a.resultat))
+export const withResult = (actions: Action[], ...codes: Result[]) =>
+  actions.filter((a) => a.result !== null && codes.includes(a.result))
 
-export interface Indicateur {
-  texte: string
-  avis: 'bon' | 'faible' | ''
+export interface Indicator {
+  text: string
+  verdict: 'good' | 'weak' | ''
 }
 
-const TITRES: Record<Geste, string> = {
-  service: 'Eff.',
-  reception: 'Moy. /3',
-  passe: 'Réus.',
-  attaque: 'Eff.',
-  bloc: 'Eff.',
-  defense: 'Eff.',
+const TITLES: Record<Skill, string> = {
+  serve: 'Success',
+  reception: 'Avg. /3',
+  setting: 'Success',
+  attack: 'Success',
+  block: 'Success',
+  dig: 'Success',
 }
-export const titreIndicateur = (g: Geste) => TITRES[g]
+export const indicatorTitle = (s: Skill) => TITLES[s]
 
-// Repères de la feuille de statistiques du club : au-dessus du premier c'est bon, sous le second c'est à travailler.
-const SEUILS = { attaque: [25, 0], defense: [20, -10], service: [5, -10], bloc: [10, -10], passe: [80, 60], reception: [2, 1.5] }
+// At the first figure and above the result is good, below the second it needs work.
+const RATE_THRESHOLDS = [75, 50]
+const RECEPTION_THRESHOLDS = [2, 1.5]
 
-export function indicateur(geste: Geste, actions: Action[]): Indicateur {
-  const total = actions.length
-  if (!total) return { texte: '', avis: '' }
-  const n = (...codes: Resultat[]) => avec(actions, ...codes).length
-  const [bon, faible] = SEUILS[geste]
-  const avis = (v: number): Indicateur['avis'] => (v >= bon ? 'bon' : v < faible ? 'faible' : '')
+const POSITIVE: Result[] = ['+', '++', 'B+', 'H+']
+const NEGATIVE: Result[] = ['-', 'X', 'B-', 'H-']
 
-  if (geste === 'reception') {
-    const m = (n('0') + 2 * n('+') + 3 * n('++')) / total
-    return { texte: m.toFixed(1).replace('.', ','), avis: avis(m) }
+/**
+ * Success rate in percent, or null when nothing counts. `+` and `++` weigh the same, `-` counts against,
+ * and `0` is left out. This is the only place where the rate is computed.
+ */
+export function successRate(actions: Action[]): number | null {
+  const positive = withResult(actions, ...POSITIVE).length
+  const negative = withResult(actions, ...NEGATIVE).length
+  return positive + negative ? Math.round((positive / (positive + negative)) * 100) : null
+}
+
+export function indicator(skill: Skill, actions: Action[]): Indicator {
+  if (!actions.length) return { text: '', verdict: '' }
+  const verdict = (v: number, [good, weak]: number[]): Indicator['verdict'] => (v >= good ? 'good' : v < weak ? 'weak' : '')
+
+  if (skill === 'reception') {
+    const n = (code: Result) => withResult(actions, code).length
+    const average = (n('0') + 2 * n('+') + 3 * n('++')) / actions.length
+    return { text: formatNumber(average, 1), verdict: verdict(average, RECEPTION_THRESHOLDS) }
   }
-  if (geste === 'passe') {
-    const v = Math.round((n('M+', 'P+') / total) * 100)
-    return { texte: `${v} %`, avis: avis(v) }
-  }
-  const v = Math.round(((n(geste === 'defense' ? '+' : '++') - n('-')) / total) * 100)
-  return { texte: `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} %`, avis: avis(v) }
+  const rate = successRate(actions)
+  return rate === null ? { text: '–', verdict: '' } : { text: `${rate} %`, verdict: verdict(rate, RATE_THRESHOLDS) }
 }
 
-/** Regroupe des actions et les classe de la plus fréquente à la moins fréquente. */
-export function repartir<C extends string | number>(actions: Action[], cle: (a: Action) => C | null) {
-  const m = new Map<C, Action[]>()
+/** Groups actions, from the most to the least frequent. */
+export function groupBy<K extends string | number>(actions: Action[], keyOf: (a: Action) => K | null) {
+  const groups = new Map<K, Action[]>()
   for (const a of actions) {
-    const c = cle(a)
-    if (c !== null) m.set(c, [...(m.get(c) ?? []), a])
+    const key = keyOf(a)
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), a])
   }
-  return [...m].map(([cle, actions]) => ({ cle, actions })).sort((a, b) => b.actions.length - a.actions.length)
+  return [...groups].map(([key, actions]) => ({ key, actions })).sort((a, b) => b.actions.length - a.actions.length)
 }
 
-export const depart = (a: Action) => (a.de ? zoneDe(a.de) : null)
-export const arrivee = (a: Action): Destination | null => (a.vers ? destination(a.vers) : null)
+export const startZone = (a: Action) => (a.from ? zoneOf(a.from) : null)
+export const endZone = (a: Action): Destination | null => (a.to ? destination(a.to) : null)

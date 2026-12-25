@@ -1,9 +1,10 @@
-import { EVENEMENTS, defGeste, defResultat, type Action, type Joueur, type Match } from './modele.ts'
-import { arrivee, depart } from './stats.ts'
+import { formatNumber, language, t } from '../i18n/index.ts'
+import { EVENTS, resultDef, skillDef, type Action, type Match, type Player } from './model.ts'
+import { endZone, startZone } from './stats.ts'
 
-type Effectifs = Pick<Match, 'joueurs' | 'joueursAdverses'>
+type Rosters = Pick<Match, 'players' | 'opponentPlayers'>
 
-export function temps(s: number): string {
+export function clock(s: number): string {
   const n = Math.max(0, Math.floor(s))
   const h = Math.floor(n / 3600)
   const m = Math.floor((n % 3600) / 60)
@@ -11,43 +12,53 @@ export function temps(s: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
 }
 
-export const dateLongue = (iso: string) => {
+export const longDate = (iso: string) => {
   const d = new Date(`${iso}T12:00:00`)
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+    : d.toLocaleDateString(language, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-export const octets = (n: number) =>
-  n < 1e6 ? `${Math.ceil(n / 1e3)} Ko` : n < 1e9 ? `${(n / 1e6).toFixed(1).replace('.', ',')} Mo` : `${(n / 1e9).toFixed(1).replace('.', ',')} Go`
+export const fileSize = (n: number) =>
+  n < 1e6 ? t('{n} KB', { n: Math.ceil(n / 1e3) }) : n < 1e9 ? t('{n} MB', { n: formatNumber(n / 1e6, 1) }) : t('{n} GB', { n: formatNumber(n / 1e9, 1) })
 
-export const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
+export const playerName = (p: Player | null | undefined) => (p ? `${p.number}${p.name ? ` ${p.name}` : ''}` : '')
 
-export const nomJoueur = (j: Joueur | null | undefined) => (j ? `${j.numero}${j.nom ? ` ${j.nom}` : ''}` : '')
-
-/** Qui a fait l'action. Vide pour un point sans joueuse. */
-export function auteur(a: Action, m: Effectifs): string {
-  if (a.type !== 'changement' && !defGeste(a.type)) return ''
-  if (a.camp === 'nous') return nomJoueur(m.joueurs.find((j) => j.id === a.joueurId))
-  return `Adv. ${nomJoueur(m.joueursAdverses.find((j) => j.id === a.joueurId))}`.trim()
+/** "4 → 5", or null when the path was not recorded. */
+export function pathOf(a: Action): string | null {
+  const [from, to] = [startZone(a), endZone(a)]
+  return from && to ? `${from} → ${typeof to === 'number' ? to : t(to)}` : null
 }
 
-/** L'effectif ne sert qu'à nommer la joueuse qui sort. */
-export function decrire(a: Action, m?: Effectifs): string {
-  if (a.type === 'changement') return `entre pour ${nomJoueur(m?.joueurs.find((j) => j.id === a.sortante)) || 'une autre joueuse'}`
-  const g = defGeste(a.type)
-  if (!g) return EVENEMENTS.find((e) => e.id === a.type)!.libelle
-  const [d, v] = [depart(a), arrivee(a)]
-  const trajet = d && v ? `, ${d} → ${typeof v === 'number' ? v : v.toLowerCase()}` : ''
-  return `${g.libelle} : ${defResultat(a)?.libelle.toLowerCase() ?? '?'}${trajet}${a.zone ? `, zone ${a.zone}` : ''}`
+/** Who did the action. Empty for a point without a player. */
+export function actor(a: Action, m: Rosters): string {
+  if (a.type !== 'substitution' && !skillDef(a.type)) return ''
+  if (a.side === 'us') return playerName(m.players.find((p) => p.id === a.playerId))
+  return `${t('Opp.')} ${playerName(m.opponentPlayers.find((p) => p.id === a.playerId))}`.trim()
 }
 
-export const legende = (a: Action, m: Effectifs) => [auteur(a, m), decrire(a, m)].filter(Boolean).join(', ')
+/** The rosters are only used to name the player going out. */
+export function describe(a: Action, m?: Rosters): string {
+  if (a.type === 'substitution') {
+    const out = playerName(m?.players.find((p) => p.id === a.outId))
+    return out ? t('comes in for {player}', { player: out }) : t('comes in')
+  }
+  const skill = skillDef(a.type)
+  if (!skill) return t(EVENTS.find((e) => e.id === a.type)!.label)
+  const result = resultDef(a)
+  return [
+    t('{skill}: {result}', { skill: t(skill.label), result: result ? t(result.label).toLowerCase() : '?' }),
+    pathOf(a)?.toLowerCase(),
+    a.zone && t('zone {n}', { n: a.zone }),
+  ].filter(Boolean).join(', ')
+}
 
-export function nomFichier(a: Action, m: Effectifs): string {
+export const caption = (a: Action, m: Rosters) => [actor(a, m), describe(a, m)].filter(Boolean).join(', ')
+
+export function clipFileName(a: Action, m: Rosters): string {
   const s = Math.floor(a.t)
-  const quand = `${String(Math.floor(s / 60)).padStart(3, '0')}m${String(s % 60).padStart(2, '0')}`
-  return `set${a.set}_${quand}_${legende(a, m)}`
+  const time = `${String(Math.floor(s / 60)).padStart(3, '0')}m${String(s % 60).padStart(2, '0')}`
+  return `set${a.set}_${time}_${caption(a, m)}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\w-]+/g, '-')

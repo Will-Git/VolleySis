@@ -1,15 +1,15 @@
-import { creerApplication } from './application.ts'
+import { createApp } from './app.ts'
 
 const port = Number(process.env.PORT ?? 3000)
-const adresse = process.env.VOLLEYSIS_ADRESSE ?? `http://localhost:${port}`
-const { app, comptes, nettoyer } = await creerApplication({ dossier: process.env.VOLLEYSIS_DONNEES ?? 'donnees' })
+const url = process.env.VOLLEYSIS_URL ?? `http://localhost:${port}`
+const { app, accounts, cleanUp } = await createApp({ folder: process.env.VOLLEYSIS_DATA ?? 'data' })
 
-await nettoyer()
-setInterval(() => nettoyer().catch((e) => console.error('Nettoyage impossible :', e)), 3600_000).unref()
+await cleanUp()
+setInterval(() => cleanUp().catch((e) => console.error('Clean-up failed:', e)), 3600_000).unref()
 
-const serveur = app.listen(port, process.env.HOTE ?? '0.0.0.0', async () => {
-  console.log(`VolleySis écoute sur le port ${port}`)
-  if (await comptes.vide())
-    console.log(`Crée le premier compte, administrateur, avec ce lien :\n${adresse}/#/invitation/${await comptes.inviter({ admin: true })}`)
+const server = app.listen(port, process.env.HOST ?? '0.0.0.0', async () => {
+  console.log(`VolleySis is listening on port ${port}`)
+  if (await accounts.isEmpty())
+    console.log(`Create the first account, the administrator, with this link:\n${url}/#/invitation/${await accounts.invite({ admin: true })}`)
 })
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => serveur.close(() => process.exit(0)))
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => server.close(() => process.exit(0)))

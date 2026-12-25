@@ -1,89 +1,89 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Match } from './modele.ts'
-import { ErreurApi, matchs } from './stockage.ts'
+import type { Match } from './model.ts'
+import { ApiError, matches } from './storage.ts'
 
-export type Etat = 'enregistre' | 'en_cours' | 'erreur' | 'conflit'
+export type SaveState = 'saved' | 'saving' | 'error' | 'conflict'
 
-/** Charge un match et enregistre chaque modification, une requête à la fois. */
+/** Loads a match and saves every change, one request at a time. */
 export function useMatch(id: string) {
   const [match, setMatch] = useState<Match | null>(null)
-  const [etat, setEtat] = useState<Etat>('enregistre')
-  const [erreur, setErreur] = useState('')
-  const actuel = useRef<Match | null>(null)
-  const sale = useRef(false)
-  const minuteur = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const envoi = useRef<Promise<void> | null>(null)
-  const bloque = useRef(false)
+  const [state, setState] = useState<SaveState>('saved')
+  const [error, setError] = useState('')
+  const current = useRef<Match | null>(null)
+  const dirty = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const sending = useRef<Promise<void> | null>(null)
+  const blocked = useRef(false)
 
   useEffect(() => {
-    let vivant = true
-    matchs.lire(id).then(
+    let alive = true
+    matches.read(id).then(
       (m) => {
-        if (!vivant) return
-        actuel.current = m
+        if (!alive) return
+        current.current = m
         setMatch(m)
       },
-      (e: Error) => vivant && setErreur(e.message),
+      (e: Error) => alive && setError(e.message),
     )
-    return () => void (vivant = false)
+    return () => void (alive = false)
   }, [id])
 
-  const envoyer = useCallback(async (): Promise<void> => {
-    clearTimeout(minuteur.current)
-    if (envoi.current) await envoi.current
-    if (!sale.current || bloque.current) return
-    if (envoi.current) return envoyer()
-    envoi.current = (async () => {
-      sale.current = false
+  const send = useCallback(async (): Promise<void> => {
+    clearTimeout(timer.current)
+    if (sending.current) await sending.current
+    if (!dirty.current || blocked.current) return
+    if (sending.current) return send()
+    sending.current = (async () => {
+      dirty.current = false
       try {
-        const suite = await matchs.enregistrer(actuel.current!)
-        actuel.current = { ...actuel.current!, ...suite }
-        setMatch(actuel.current)
-        if (!sale.current) setEtat('enregistre')
+        const saved = await matches.save(current.current!)
+        current.current = { ...current.current!, ...saved }
+        setMatch(current.current)
+        if (!dirty.current) setState('saved')
       } catch (e) {
-        sale.current = true
-        if (e instanceof ErreurApi && e.statut === 409) {
-          bloque.current = true
-          setEtat('conflit')
+        dirty.current = true
+        if (e instanceof ApiError && e.status === 409) {
+          blocked.current = true
+          setState('conflict')
         } else {
-          setEtat('erreur')
-          minuteur.current = setTimeout(envoyer, 5000)
+          setState('error')
+          timer.current = setTimeout(send, 5000)
         }
       } finally {
-        envoi.current = null
+        sending.current = null
       }
     })()
-    await envoi.current
+    await sending.current
   }, [])
 
-  const modifier = useCallback(
+  const update = useCallback(
     (f: (m: Match) => Match) => {
-      if (!actuel.current) return
-      actuel.current = f(actuel.current)
-      setMatch(actuel.current)
-      sale.current = true
-      if (bloque.current) return
-      setEtat('en_cours')
-      clearTimeout(minuteur.current)
-      minuteur.current = setTimeout(envoyer, 500)
+      if (!current.current) return
+      current.current = f(current.current)
+      setMatch(current.current)
+      dirty.current = true
+      if (blocked.current) return
+      setState('saving')
+      clearTimeout(timer.current)
+      timer.current = setTimeout(send, 500)
     },
-    [envoyer],
+    [send],
   )
 
-  /** Attend que tout soit enregistré. Lève une erreur si ce n'est pas possible. */
-  const sauver = useCallback(async () => {
-    await envoyer()
-    if (sale.current) throw new Error('Le match n’a pas pu être enregistré.')
-  }, [envoyer])
+  /** Waits until everything is saved. Throws when that is not possible. */
+  const save = useCallback(async () => {
+    await send()
+    if (dirty.current) throw new Error('The match could not be saved.')
+  }, [send])
 
   useEffect(() => {
-    const retenir = (e: BeforeUnloadEvent) => sale.current && e.preventDefault()
-    addEventListener('beforeunload', retenir)
+    const hold = (e: BeforeUnloadEvent) => dirty.current && e.preventDefault()
+    addEventListener('beforeunload', hold)
     return () => {
-      removeEventListener('beforeunload', retenir)
-      void envoyer()
+      removeEventListener('beforeunload', hold)
+      void send()
     }
-  }, [envoyer])
+  }, [send])
 
-  return { match, etat, erreur, modifier, sauver }
+  return { match, state, error, update, save }
 }

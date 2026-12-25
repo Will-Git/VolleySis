@@ -1,15 +1,15 @@
 {
   "name": "volleysis",
   "version": "0.1.0",
-  "description": "Analyse de matchs de volley à partir de la vidéo, sans envoyer la vidéo",
+  "description": "Volleyball match analysis from the video, without uploading the video",
   "scripts": {
     "dev": "vite",
-    "serveur": "node server/index.ts",
+    "server": "node server/index.ts",
     "build": "tsc --noEmit && vite build",
-    "build:essai": "tsc --noEmit && vite build --mode essai",
+    "build:trial": "tsc --noEmit && vite build --mode trial",
     "start": "node server/index.ts",
-    "test": "vitest run tests/unitaires",
-    "test:parcours": "node tests/parcours.ts"
+    "test": "vitest run tests/unit",
+    "test:walkthrough": "node tests/walkthrough.ts"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
