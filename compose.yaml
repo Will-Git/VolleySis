@@ -1,0 +1,24 @@
+services:
+  volleysis:
+    build: .
+    restart: unless-stopped
+    environment:
+      VOLLEYSIS_URL: https://${DOMAIN:?Set DOMAIN in the .env file}
+    volumes:
+      - data:/data
+
+  # Receives the visitors and gets the HTTPS certificate by itself.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on: [volleysis]
+
+volumes:
+  data:
+  certificates:
