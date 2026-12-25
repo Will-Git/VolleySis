@@ -254,8 +254,8 @@ export const fr: Dictionary = {
   'Set, from here on': 'Set, à partir d’ici',
 
   // Statistics
-  Success: 'Réussite',
-  'Avg. /3': 'Moy. /3',
+  'Eff.': 'Eff.',
+  'Efficiency (Eff.)': 'Efficacité (Eff.)',
   'Choose a set': 'Choisir un set',
   'Choose the view': 'Choisir la vue',
   'Set by set': 'Set par set',
@@ -268,12 +268,11 @@ export const fr: Dictionary = {
   'Back (5, 6, 1)': 'Arrière (5, 6, 1)',
   'Share of sets by zone': 'Part des passes par zone',
   'How to read this': 'Lire les chiffres',
-  'Good actions (+ and ++) out of good and failed ones. The 0 does not count.':
-    'Actions positives (+ et ++) ÷ (positives + négatives). Les 0 ne comptent pas.',
-  'Average out of 3: − is worth 0, 0 is worth 1, + is worth 2, ++ is worth 3.': 'Moyenne sur 3 : − vaut 0, 0 vaut 1, + vaut 2, ++ vaut 3.',
+  '(Good − failed) ÷ (good + failed). + and ++ are good, the 0 does not count. Above 0 %: more good actions than failed ones.':
+    '(Positives − négatives) ÷ (positives + négatives). + et ++ sont positives, les 0 ne comptent pas. Au-dessus de 0 % : plus d’actions positives que de négatives.',
   'B: bump set, H: hand set.': 'M : manchette, P : passe haute.',
-  'The small figure is the number of actions. Underlined in yellow: 75 % or more, or 2 in reception. In red: below 50 %, or below 1.5 in reception.':
-    'Le petit chiffre est le nombre d’actions. Souligné en jaune : 75 % ou plus, ou 2 en réception. En rouge : moins de 50 %, ou moins de 1,5 en réception.',
+  'The small figure is the number of actions. Underlined in yellow: +50 % or more. In red: below 0 %.':
+    'Le petit chiffre est le nombre d’actions. Souligné en jaune : +50 % ou plus. En rouge : moins de 0 %.',
   'No action recorded in this set.': 'Aucune action notée dans ce set.',
   'Zones played: {zones}': 'Zones servies : {zones}',
 

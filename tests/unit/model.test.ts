@@ -3,7 +3,7 @@ import { destination, zoneCentre, zoneOf } from '../../src/lib/court.ts'
 import { upgradeMatch } from '../../src/lib/legacy.ts'
 import { DEFAULT_SETTINGS, addVideos, changeSet, isSetOver, placeVideo, playersOnCourt, pointOf, prepareShare, removeVideo, scores, setAt, setsWon, validateMatch, type Action } from '../../src/lib/model.ts'
 import { sampleMatch } from '../../src/lib/sample.ts'
-import { indicator, statistics, successRate } from '../../src/lib/stats.ts'
+import { indicator, statistics, efficiency } from '../../src/lib/stats.ts'
 
 let n = 0
 /** One action every 20 seconds: as many different rallies. */
@@ -118,21 +118,21 @@ describe('court', () => {
 
 describe('statistics', () => {
   const l = (...codes: Action['result'][]) => codes.map((result) => a({ result }))
-  it('counts + and ++ for, - against, and leaves the 0 out', () => {
-    expect(successRate(l('++', '+', '+', '-'))).toBe(75)
-    expect(successRate(l('++', '+', '+', '-', '0', '0', '0'))).toBe(75)
-    expect(successRate(l('-', '0'))).toBe(0)
-    expect(successRate(l('0', '0'))).toBeNull()
+  it('counts + and ++ for, subtracts -, and leaves the 0 out', () => {
+    expect(efficiency(l('++', '+', '+', '-'))).toBe(50)
+    expect(efficiency(l('++', '+', '+', '-', '0', '0', '0'))).toBe(50)
+    expect(efficiency(l('-', '0'))).toBe(-100)
+    expect(efficiency(l('0', '0'))).toBeNull()
   })
-  it('uses the same rate for every skill, and an average in reception', () => {
-    expect(indicator('attack', l('++', '+', '0', '-'))).toEqual({ text: '67 %', verdict: '' })
-    expect(indicator('serve', l('-', '-', '+', '0'))).toEqual({ text: '33 %', verdict: 'weak' })
-    expect(indicator('dig', l('+', '+', '+', '-', '0'))).toEqual({ text: '75 %', verdict: 'good' })
-    expect(indicator('setting', l('H+', 'B+', 'H-', 'H+'))).toEqual({ text: '75 %', verdict: 'good' })
-    expect(indicator('block', l('X', '++'))).toEqual({ text: '50 %', verdict: '' })
-    expect(indicator('serve', l('0'))).toEqual({ text: '–', verdict: '' })
-    expect(indicator('reception', l('++', '+', '0', '-'))).toEqual({ text: '1.5', verdict: '' })
-    expect(indicator('serve', [])).toEqual({ text: '', verdict: '' })
+  it('shows the sign of the efficiency, and whether it is good or weak', () => {
+    expect(indicator(l('++', '+', '0', '-'))).toEqual({ text: '+33 %', verdict: '' })
+    expect(indicator(l('-', '-', '+', '0'))).toEqual({ text: '−33 %', verdict: 'weak' })
+    expect(indicator(l('+', '+', '+', '-', '0'))).toEqual({ text: '+50 %', verdict: 'good' })
+    expect(indicator(l('H+', 'B+', 'H-', 'H+'))).toEqual({ text: '+50 %', verdict: 'good' })
+    expect(indicator(l('X', '++'))).toEqual({ text: '0 %', verdict: '' })
+    expect(indicator(l('0'))).toEqual({ text: '–', verdict: '' })
+    expect(indicator(l('++', '+', '0', '-'))).toEqual({ text: '+33 %', verdict: '' })
+    expect(indicator([])).toEqual({ text: '', verdict: '' })
   })
   it('has a valid and complete sample match', () => {
     const m = sampleMatch('sample')

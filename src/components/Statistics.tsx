@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { playerName } from '../lib/format.ts'
 import { POSITIONS, SKILLS, type Action, type Player, type Score, type Side, type Skill, type SkillDef } from '../lib/model.ts'
-import { groupBy, indicator, indicatorTitle, statistics, withResult, type StatLine } from '../lib/stats.ts'
+import { groupBy, indicator, statistics, withResult, type StatLine } from '../lib/stats.ts'
 import { Court } from './Court.tsx'
 import { FitToSpace, watchNarrow } from './FitToSpace.tsx'
 import { level, symbol } from './ResultBadge.tsx'
@@ -55,7 +55,7 @@ export function Statistics({ side, players, actions, sets, onPlay, isPlayable = 
   const cells = (l: StatLine, who: string) =>
     skills.flatMap((s) => {
       const list = l.skills[s.id]
-      const i = indicator(s.id, list)
+      const i = indicator(list)
       return [
         ...s.results.map((r, k) => {
           const x = withResult(list, r.code)
@@ -70,7 +70,7 @@ export function Statistics({ side, players, actions, sets, onPlay, isPlayable = 
     })
   const headings = (s: SkillDef) => [
     ...s.results.map((r, k) => <th key={s.id + r.code} scope="col" title={t(r.label)} className={k ? '' : 'group-start'}>{symbol(r.code)}</th>),
-    <th key={s.id} scope="col" className="indicator">{t(indicatorTitle(s.id))}</th>,
+    <th key={s.id} scope="col" className="indicator">{t('Eff.')}</th>,
   ]
   const columns = 1 + skills.reduce((n, s) => n + s.results.length + 1, 0)
   const groups = [...POSITIONS, null]
@@ -178,11 +178,10 @@ const HowToRead = () => (
     <div>
       <dl className="glossary">
         {SKILLS.map((s) => <div key={s.id}><dt>{t(s.label)}</dt><dd>{s.results.map((r) => `${symbol(r.code)} ${t(r.label).toLowerCase()}`).join(', ')}</dd></div>)}
-        <div><dt>{t('Success')}</dt><dd>{t('Good actions (+ and ++) out of good and failed ones. The 0 does not count.')}</dd></div>
-        <div><dt>{t('Reception')}</dt><dd>{t('Average out of 3: − is worth 0, 0 is worth 1, + is worth 2, ++ is worth 3.')}</dd></div>
+        <div><dt>{t('Efficiency (Eff.)')}</dt><dd>{t('(Good − failed) ÷ (good + failed). + and ++ are good, the 0 does not count. Above 0 %: more good actions than failed ones.')}</dd></div>
         <div><dt>{t('Set')}</dt><dd>{t('B: bump set, H: hand set.')}</dd></div>
       </dl>
-      <p>{t('The small figure is the number of actions. Underlined in yellow: 75 % or more, or 2 in reception. In red: below 50 %, or below 1.5 in reception.')}</p>
+      <p>{t('The small figure is the number of actions. Underlined in yellow: +50 % or more. In red: below 0 %.')}</p>
     </div>
   </details>
 )

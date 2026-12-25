@@ -40,7 +40,7 @@ The score comes from the actions. Two actions giving a point less than 8 seconds
 
 ## Statistics
 
-The success rate of a skill is `positive ÷ (positive + negative)`. `+` and `++` are positive, `−` is negative (and so is a late block), and `0` does not count. Reception shows an average out of 3 instead. Both are computed in one place, `src/lib/stats.ts`.
+The efficiency of a skill is `(positive − negative) ÷ (positive + negative)`, from −100 % to +100 %. `+` and `++` are positive, `−` is negative (and so is a late block), and `0` does not count. It is computed in one place, `src/lib/stats.ts`.
 
 ## Install on a server
 

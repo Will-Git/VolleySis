@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { SKILLS, type Action, type Player, type Score } from '../lib/model.ts'
-import { groupBy, indicator, indicatorTitle, statistics, withResult } from '../lib/stats.ts'
+import { groupBy, indicator, statistics, withResult } from '../lib/stats.ts'
 import { level, symbol } from './ResultBadge.tsx'
 import { SetPicker } from './Statistics.tsx'
 
@@ -17,11 +17,11 @@ export function PlayerSheet({ player, actions, sets }: { player: Player; actions
       <ul>
         {line && SKILLS.filter((s) => line.skills[s.id].length).map((s) => {
           const list = line.skills[s.id]
-          const i = indicator(s.id, list)
+          const i = indicator(list)
           return (
             <li key={s.id}>
               <h3>{t(s.label)} <span className="muted">{tn(list.length, '{n} action', '{n} actions')}</span></h3>
-              <p className={`indicator ${i.verdict}`}><b>{i.text}</b> <span className="muted">{t(indicatorTitle(s.id))}</span></p>
+              <p className={`indicator ${i.verdict}`}><b>{i.text}</b> <span className="muted">{t('Eff.')}</span></p>
               <ul className="breakdown">
                 {s.results.map((r) => ({ r, n: withResult(list, r.code).length })).filter((x) => x.n).map(({ r, n }) => (
                   <li key={r.code}><span className={`cell ${level(r.code)}`} title={symbol(r.code)}>{n}</span> {t(r.label)}</li>

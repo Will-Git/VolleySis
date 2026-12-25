@@ -1,4 +1,3 @@
-import { formatNumber } from '../i18n/index.ts'
 import { destination, zoneOf, type Destination } from './court.ts'
 import { SKILLS, type Action, type Player, type Result, type Side, type Skill } from './model.ts'
 
@@ -30,44 +29,30 @@ export interface Indicator {
   verdict: 'good' | 'weak' | ''
 }
 
-const TITLES: Record<Skill, string> = {
-  serve: 'Success',
-  reception: 'Avg. /3',
-  setting: 'Success',
-  attack: 'Success',
-  block: 'Success',
-  dig: 'Success',
-}
-export const indicatorTitle = (s: Skill) => TITLES[s]
-
 // At the first figure and above the result is good, below the second it needs work.
-const RATE_THRESHOLDS = [75, 50]
-const RECEPTION_THRESHOLDS = [2, 1.5]
+const [GOOD, WEAK] = [50, 0]
 
 const POSITIVE: Result[] = ['+', '++', 'B+', 'H+']
 const NEGATIVE: Result[] = ['-', 'X', 'B-', 'H-']
 
 /**
- * Success rate in percent, or null when nothing counts. `+` and `++` weigh the same, `-` counts against,
- * and `0` is left out. This is the only place where the rate is computed.
+ * Efficiency, from -100 to 100, or null when nothing counts. `+` and `++` weigh the same, `-` is subtracted,
+ * and `0` is left out: above zero, a player does more good than harm. This is the only place where it is computed.
  */
-export function successRate(actions: Action[]): number | null {
+export function efficiency(actions: Action[]): number | null {
   const positive = withResult(actions, ...POSITIVE).length
   const negative = withResult(actions, ...NEGATIVE).length
-  return positive + negative ? Math.round((positive / (positive + negative)) * 100) : null
+  return positive + negative ? Math.round(((positive - negative) / (positive + negative)) * 100) : null
 }
 
-export function indicator(skill: Skill, actions: Action[]): Indicator {
+export function indicator(actions: Action[]): Indicator {
   if (!actions.length) return { text: '', verdict: '' }
-  const verdict = (v: number, [good, weak]: number[]): Indicator['verdict'] => (v >= good ? 'good' : v < weak ? 'weak' : '')
-
-  if (skill === 'reception') {
-    const n = (code: Result) => withResult(actions, code).length
-    const average = (n('0') + 2 * n('+') + 3 * n('++')) / actions.length
-    return { text: formatNumber(average, 1), verdict: verdict(average, RECEPTION_THRESHOLDS) }
+  const e = efficiency(actions)
+  if (e === null) return { text: '–', verdict: '' }
+  return {
+    text: `${e > 0 ? '+' : e < 0 ? '−' : ''}${Math.abs(e)} %`,
+    verdict: e >= GOOD ? 'good' : e < WEAK ? 'weak' : '',
   }
-  const rate = successRate(actions)
-  return rate === null ? { text: '–', verdict: '' } : { text: `${rate} %`, verdict: verdict(rate, RATE_THRESHOLDS) }
 }
 
 /** Groups actions, from the most to the least frequent. */

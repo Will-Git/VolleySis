@@ -19,7 +19,7 @@ it('has a French text for every text of the interface', () => {
     ...Object.values(STYLES).flat().map((s) => s.label),
     ...EVENTS.map((e) => e.label),
     ...POSITIONS.flatMap((p) => [p.label, p.plural]),
-    ...['Out', 'Net', 'Success', 'Avg. /3', 'B-', 'B+', 'H-', 'H+', 'Saved', 'Saving…', 'Not saved, trying again…', 'Changed elsewhere', INVALID_MATCH],
+    ...['Out', 'Net', 'Eff.', 'B-', 'B+', 'H-', 'H+', 'Saved', 'Saving…', 'Not saved, trying again…', 'Changed elsewhere', INVALID_MATCH],
   ]
   expect(texts.length).toBeGreaterThan(200)
   expect([...new Set(texts)].filter((x) => typeof fr[x] !== 'string')).toEqual([])

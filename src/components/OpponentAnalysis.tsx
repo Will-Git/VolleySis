@@ -96,7 +96,7 @@ function Paths({ type, players, actions, sets, onPlay, isPlayable = () => true }
         </div>
         <FitToSpace><div className="tables">
           <table>
-            <thead><tr>{[t('Player'), t('Total'), t('Points'), t('Errors'), t('Success'), t('Favourite path')].map((x) => <th key={x} scope="col">{x}</th>)}</tr></thead>
+            <thead><tr>{[t('Player'), t('Total'), t('Points'), t('Errors'), t('Eff.'), t('Favourite path')].map((x) => <th key={x} scope="col">{x}</th>)}</tr></thead>
             <tbody>
               {byPlayer.map(({ key, actions: l }) => {
                 const favourite = groupBy(l, pathOf)[0]
@@ -107,7 +107,7 @@ function Paths({ type, players, actions, sets, onPlay, isPlayable = () => true }
                     <td>{link(l, theirs(key, type === 'attack' ? t('Attacks') : t('Serves')), l.length)}</td>
                     <td>{link(won, theirs(key, t('Points')), won.length || '')}</td>
                     <td>{link(lost, theirs(key, t('Errors')), lost.length || '')}</td>
-                    <td>{indicator(type, l).text}</td>
+                    <td>{indicator(l).text}</td>
                     <td>{favourite && link(favourite.actions, theirs(key, favourite.key), `${favourite.key} (${percent(favourite.actions.length, l.length)})`)}</td>
                   </tr>
                 )

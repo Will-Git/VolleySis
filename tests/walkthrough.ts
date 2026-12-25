@@ -212,7 +212,7 @@ try {
   await shoot(q, '6-players-team')
   await q.getByLabel('Selection').selectOption('7 Sacha')
   await q.locator('.player-sheet').getByText('Attack').waitFor()
-  assert.equal(await q.locator('.player-sheet .indicator b').first().innerText(), '100 %')
+  assert.equal(await q.locator('.player-sheet .indicator b').first().innerText(), '+100 %')
   await shoot(q, '6-players-stats')
   await q.getByRole('button', { name: 'Clips (2)' }).click()
   await videoReady(q)
