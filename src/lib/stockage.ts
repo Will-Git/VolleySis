@@ -1,0 +1,129 @@
+import { resumer, type AnalysePartagee, type CompteResume, type ContenuPartage, type Match, type Partage, type ResumeMatch } from './modele.ts'
+
+declare const __ESSAI__: boolean
+/** Version « essai » : un fichier HTML seul, tout reste dans le navigateur, pas de partage. */
+export const ESSAI = __ESSAI__
+
+export class ErreurApi extends Error {
+  statut: number
+  constructor(statut: number, message: string) {
+    super(message)
+    this.statut = statut
+  }
+}
+
+async function api<T>(chemin: string, init: RequestInit = {}): Promise<T> {
+  let rep: Response
+  try {
+    rep = await fetch(`./api/${chemin}`, init)
+  } catch (e) {
+    if (init.signal?.aborted) throw e
+    throw new ErreurApi(0, 'Le serveur ne répond pas. Vérifie ta connexion.')
+  }
+  if (rep.status === 204) return undefined as T
+  const corps = await rep.json().catch(() => null)
+  if (!rep.ok) throw new ErreurApi(rep.status, corps?.erreur ?? `Erreur du serveur (${rep.status}).`)
+  return corps as T
+}
+const json = (method: string, corps: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(corps),
+})
+
+// --- Base locale du navigateur : matchs en mode essai, et accès aux fichiers vidéo dans tous les cas.
+
+function base(): Promise<IDBDatabase> {
+  return new Promise((ok, ko) => {
+    const d = indexedDB.open('volleysis', 1)
+    d.onupgradeneeded = () => {
+      d.result.createObjectStore('matchs', { keyPath: 'id' })
+      d.result.createObjectStore('videos')
+    }
+    d.onsuccess = () => ok(d.result)
+    d.onerror = () => ko(d.error)
+  })
+}
+async function idb<T>(magasin: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const b = await base()
+  try {
+    return await new Promise<T>((ok, ko) => {
+      const tr = b.transaction(magasin, mode)
+      const req = f(tr.objectStore(magasin))
+      tr.oncomplete = () => ok(req.result)
+      tr.onerror = tr.onabort = () => ko(tr.error)
+    })
+  } finally {
+    b.close()
+  }
+}
+
+export const videos = {
+  memoriser: (matchId: string, h: FileSystemFileHandle) => idb('videos', 'readwrite', (s) => s.put(h, matchId)).catch(() => {}),
+  retrouver: (matchId: string) =>
+    idb<FileSystemFileHandle | undefined>('videos', 'readonly', (s) => s.get(matchId)).catch(() => undefined),
+  oublier: (matchId: string) => idb('videos', 'readwrite', (s) => s.delete(matchId)).catch(() => {}),
+}
+
+// --- Matchs
+
+const locaux = {
+  lister: async () => (await idb<Match[]>('matchs', 'readonly', (s) => s.getAll())).map(resumer),
+  lire: async (id: string) => {
+    const m = await idb<Match | undefined>('matchs', 'readonly', (s) => s.get(id))
+    if (!m) throw new ErreurApi(404, 'Ce match n’existe pas.')
+    return m
+  },
+  enregistrer: async (m: Match) => {
+    const suivant = { ...m, version: m.version + 1, modifieLe: new Date().toISOString() }
+    await idb('matchs', 'readwrite', (s) => s.put(suivant))
+    return { version: suivant.version, modifieLe: suivant.modifieLe }
+  },
+  supprimer: async (id: string) => void (await idb('matchs', 'readwrite', (s) => s.delete(id))),
+}
+const distants: typeof locaux = {
+  lister: () => api<ResumeMatch[]>('matchs'),
+  lire: (id) => api<Match>(`matchs/${id}`),
+  enregistrer: (m) => api(`matchs/${m.id}`, json('PUT', m)),
+  supprimer: (id) => api(`matchs/${id}`, { method: 'DELETE' }),
+}
+export const matchs = ESSAI ? locaux : distants
+
+export type EtatSession = { connecte: false } | { connecte: true; identifiant: string; admin: boolean }
+export const session = {
+  etat: (): Promise<EtatSession> =>
+    ESSAI ? Promise.resolve({ connecte: true, identifiant: '', admin: false }) : api<EtatSession>('session'),
+  ouvrir: (identifiant: string, motDePasse: string) => api<void>('session', json('POST', { identifiant, motDePasse })),
+  fermer: () => api<void>('session', { method: 'DELETE' }),
+}
+
+const pageDe = (route: string) => `${location.href.split('#')[0]}#/${route}`
+
+export const comptes = {
+  lister: () => api<CompteResume[]>('comptes'),
+  /** Lien pour créer un compte, ou pour choisir un nouveau mot de passe si le compte existe. */
+  inviter: async (compteId?: string) =>
+    pageDe(`invitation/${(await api<{ jeton: string }>('comptes/invitations', json('POST', { compteId }))).jeton}`),
+  supprimer: (id: string) => api<void>(`comptes/${id}`, { method: 'DELETE' }),
+  invitation: (jeton: string) => api<{ identifiant: string | null }>(`invitations/${jeton}`),
+  accepter: (jeton: string, identifiant: string, motDePasse: string) =>
+    api<void>(`invitations/${jeton}`, json('POST', { identifiant, motDePasse })),
+}
+
+export const partages = {
+  lister: (matchId: string) => api<Partage[]>(`partages?match=${matchId}`),
+  creer: (p: ContenuPartage & { matchId: string; extraits: string[]; jours: number | null }) =>
+    api<Partage>('partages', json('POST', p)),
+  envoyerExtrait: (id: string, actionId: string, clip: Blob, signal?: AbortSignal) =>
+    api<void>(`partages/${id}/extraits/${actionId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'video/mp4' },
+      body: clip,
+      signal,
+    }),
+  publier: (id: string) => api<Partage>(`partages/${id}/publier`, { method: 'POST' }),
+  supprimer: (id: string) => api<void>(`partages/${id}`, { method: 'DELETE' }),
+  ouvrir: (id: string) => api<AnalysePartagee>(`public/${id}`),
+  urlExtrait: (id: string, actionId: string) => `./api/public/${id}/extraits/${actionId}.mp4`,
+  lien: (id: string) => pageDe(`p/${id}`),
+}

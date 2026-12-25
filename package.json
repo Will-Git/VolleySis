@@ -1,0 +1,40 @@
+{
+  "name": "volleysis",
+  "version": "0.1.0",
+  "description": "Analyse de matchs de volley à partir de la vidéo, sans envoyer la vidéo",
+  "scripts": {
+    "dev": "vite",
+    "serveur": "node server/index.ts",
+    "build": "tsc --noEmit && vite build",
+    "build:essai": "tsc --noEmit && vite build --mode essai",
+    "start": "node server/index.ts",
+    "test": "vitest run tests/unitaires",
+    "test:parcours": "node tests/parcours.ts"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "express": "^5.3.0",
+    "mediabunny": "^1.66.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  }
+}
