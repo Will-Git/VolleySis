@@ -1,4 +1,4 @@
-// Data model, shared by the browser and the server.
+// Data model.
 
 export type Skill = 'serve' | 'reception' | 'setting' | 'attack' | 'block' | 'dig'
 /** Points without an identified player: opponent error (for us) or opponent point (against us). */
@@ -42,7 +42,7 @@ export interface Action {
   outId?: string
   /** Overrides who gets the point. */
   forcedPoint?: Side | 'none'
-  /** Kept for export and sharing. */
+  /** Kept as a clip. */
   clip?: boolean
 }
 
@@ -74,6 +74,13 @@ export interface SetStart {
   them?: number
 }
 
+/** Clip saved next to the match, with the part of the video it shows. */
+export interface ClipFile {
+  name: string
+  start: number
+  end: number
+}
+
 export interface Match {
   id: string
   version: number
@@ -91,6 +98,8 @@ export interface Match {
   lineups?: Record<string, string[]>
   /** Starting positions of each set, when the rotations are followed. */
   rotations?: Record<string, SetStart>
+  /** Saved clips, by action id. */
+  clipFiles?: Record<string, ClipFile>
 }
 
 export type MatchSummary = Pick<Match, 'id' | 'date' | 'team' | 'opponent' | 'updatedAt'> & {
@@ -104,62 +113,6 @@ export interface Score {
   them: number
 }
 export type FinalScore = Score & { finished: boolean }
-
-/** What someone opening a share link sees. */
-export interface SharedAnalysis {
-  date: string
-  team: string
-  opponent: string
-  players: Player[]
-  opponentPlayers: Player[]
-  /** Computed from the whole match, even when only one team is shared. */
-  sets: FinalScore[]
-  withTeam: boolean
-  withOpponent: boolean
-  actions: Action[]
-  /** Ids of the actions whose clip is available. */
-  clips: string[]
-}
-
-export interface Share {
-  id: string
-  matchId: string
-  createdAt: string
-  withClips: boolean
-  withNames: boolean
-  withTeam: boolean
-  withOpponent: boolean
-  clipCount: number
-  bytes: number
-  clipsExpireAt: string | null
-  ready: boolean
-  /** Visible from the team link instead of its own link. */
-  forTeam: boolean
-  /** Match version when it was shared, to know whether it changed since. */
-  matchVersion: number
-}
-
-/** Single address given to the players: it gathers the published matches of a team. */
-export interface TeamLink {
-  id: string
-  team: string
-  createdAt: string
-  /** Asked when opening the link. Empty: the link is enough. */
-  code: string
-}
-
-/** What a player opening her team's link sees. */
-export interface SharedTeam {
-  team: string
-  matches: Pick<MatchSummary, 'id' | 'date' | 'opponent' | 'sets'>[]
-}
-
-export interface AccountSummary {
-  id: string
-  username: string
-  admin: boolean
-  createdAt: string
-}
 
 export const DEFAULT_SETTINGS: Settings = {
   setPoints: 25,
@@ -399,6 +352,12 @@ export const clipRange = (a: Action, { before, after }: Settings, duration = Inf
   end: Math.min(duration, a.t + after),
 })
 
+/** The saved clip still shows what is asked: neither the time of the action nor the length changed since. */
+export function isClipSaved(a: Action, m: Pick<Match, 'clipFiles' | 'settings'>): boolean {
+  const [f, wanted] = [m.clipFiles?.[a.id], clipRange(a, m.settings)]
+  return !!f && f.start === wanted.start && f.end === wanted.end
+}
+
 export const finalScores = (m: Match): FinalScore[] =>
   scores(m.actions).map((s) => ({ ...s, finished: isSetOver(s, m.settings) }))
 
@@ -423,7 +382,7 @@ export const summarize = (m: Match): MatchSummary => ({
 
 export const INVALID_MATCH = 'This file is not a valid VolleySis match.'
 
-/** Checks a match received from a file or the network. Throws `INVALID_MATCH`, with the reason as its cause. */
+/** Checks a match received from a file. Throws `INVALID_MATCH`, with the reason as its cause. */
 export function validateMatch(x: unknown): Match {
   const reject = (cause: string): never => {
     throw new Error(INVALID_MATCH, { cause })
@@ -477,6 +436,11 @@ export function validateMatch(x: unknown): Match {
       if (r.them !== undefined && !(Number.isInteger(r.them) && isNumber(r.them, 1, 6))) reject('opponent rotation')
     }
   }
+  if (x.clipFiles !== undefined) {
+    if (!isObject(x.clipFiles)) return reject('clips')
+    for (const [action, f] of Object.entries(x.clipFiles))
+      if (!isId(action) || !isObject(f) || !isText(f.name) || !/^[^\\/]+\.mp4$/.test(f.name as string) || !isNumber(f.start, 0, 1e6) || !isNumber(f.end, 0, 1e6)) reject('clip')
+  }
   const isPoint = (v: unknown) =>
     v === undefined || (Array.isArray(v) && v.length === 2 && v.every((n) => isNumber(n, -10, 30)))
   if (!Array.isArray(x.actions) || x.actions.length > 20_000) return reject('actions')
@@ -497,28 +461,4 @@ export function validateMatch(x: unknown): Match {
     if (a.forcedPoint !== undefined && !['us', 'them', 'none'].includes(a.forcedPoint as string)) reject('point')
   }
   return x as unknown as Match
-}
-
-export interface ShareContent {
-  withNames: boolean
-  withTeam: boolean
-  withOpponent: boolean
-}
-
-/** Builds the public version of a match: no file name, no settings, and only what was chosen. */
-export function prepareShare(m: Match, c: ShareContent): Omit<SharedAnalysis, 'clips'> {
-  const roster = (l: Player[]) => l.map((p) => ({ ...p, name: c.withNames ? p.name : '' }))
-  return {
-    date: m.date,
-    team: m.team,
-    opponent: m.opponent,
-    players: c.withTeam ? roster(m.players) : [],
-    opponentPlayers: c.withOpponent ? roster(m.opponentPlayers) : [],
-    sets: finalScores(m),
-    withTeam: c.withTeam,
-    withOpponent: c.withOpponent,
-    actions: chrono(m.actions)
-      .filter((a) => a.type !== 'substitution' && (a.side === 'us' ? c.withTeam : c.withOpponent))
-      .map(({ clip: _, ...a }) => a),
-  }
 }

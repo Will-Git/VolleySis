@@ -1,22 +1,41 @@
 # VolleySis
 
-Volleyball match analysis from the video, in the browser.
+Volleyball match analysis from the video, on your own computer.
 
-- **The video stays on your computer.** The browser reads it directly, even when it weighs several gigabytes.
+**[Download VolleySis](https://github.com/will-git/volleysis/releases/latest/download/volleysis.html)**, then open the file with Chrome or Edge. It is a single web page: nothing to install, no account, no server, and it works offline.
+
+- **Everything stays on your computer.** The page is not allowed to contact any site. It reads the video directly, even when it weighs several gigabytes.
+- **Your matches are files** in a folder you choose, with their video clips.
 - **Your team:** serve, reception, setting, attack, block and dig, player by player and set by set.
 - **The opponent:** start and end of every serve and attack on a court, with the type of hit.
 - **The rotations of both teams:** points won and lost in each of the six, on serve and on reception.
 - **From a figure to the video:** click a statistic to watch the passages behind it.
-- **A link for the players:** it gathers the published matches of the team. Each player picks her name to see her statistics and clips, or looks at those of the whole team. It can ask for an access code, and never shows the opponent analysis.
-- **A link per match,** if you prefer: statistics only, or with clips.
-- **Light clips:** they are cut on your computer. Only these clips are sent to the server, and they can expire after a while.
-- **An account per coach,** by invitation. Everyone only sees their own matches.
+- **Video clips:** the passages you keep are cut into light MP4 files, one per action or as a single montage, ready to send.
 - **An export for DataVolley** (`.dvw`), for the coaches who use it.
 - **In French and English,** and ready for [other languages](#add-a-language).
 
+## Your files
+
+Choose a folder on the home page, such as `Documents/VolleySis`. Every match gets its own sub-folder, saved while you work:
+
+```
+VolleySis/
+  2026-01-10 Home Club - Visitors/
+    match.json                             the whole analysis
+    set1_007m12_7-sacha-attack-kill.mp4    a saved clip
+```
+
+- **Open them again:** choose the same folder, on this computer or another one. The browser asks for your agreement after each restart.
+- **Without the match video,** the statistics stay complete and the saved clips still play. If you also put the match video in the sub-folder, it opens by itself.
+- **Clips are cut on request,** with "Save the clips in the folder" in the Clips tab. Cutting needs the match video once.
+- **Back up** by copying the folder. The browser keeps a working copy too, but clearing its data deletes that copy.
+- If a match was changed in two places, the most recent version wins.
+
 ## Browser
 
-A recent version of Chrome or Edge is recommended. Cutting clips needs WebCodecs and an `https` address (or `localhost`). MP4 videos in H.264 work everywhere; HEVC videos from phones depend on the computer.
+Use a recent version of Chrome or Edge on a computer. Firefox and Safari cannot save to a folder: matches stay in the browser, and are exported one by one from the "Match" menu. iPads and phones do not open a downloaded web page properly.
+
+MP4 videos in H.264 work everywhere. HEVC videos from phones depend on the computer.
 
 ## Recording a match
 
@@ -62,43 +81,23 @@ The file holds what VolleySis records, which is less than a DataVolley scout:
 - When only our reception is recorded, the serve of the opponent is added, with the grade it implies.
 - Libero replacements, timeouts and combinations are missing, and the times are those of the video.
 
-## Install on a server
-
-You need a Linux server with Docker, and a domain name whose A record points to it.
-
-```sh
-cp .env.example .env      # then set your domain in .env
-docker compose up -d --build
-docker compose logs volleysis
-```
-
-The log shows a link, valid for 7 days, to create the first account. This account is the administrator: it invites the other coaches from the home page.
-
-**Update:** `git pull && docker compose up -d --build`
-
-**Back up** the matches, the accounts and the shared clips:
-
-```sh
-docker compose exec -T volleysis tar czf - -C /data . > volleysis-$(date +%F).tar.gz
-```
-
 ## Develop
 
 Node.js 22.18 or later.
 
 ```sh
 npm install
-npm run server            # API on port 3000
-npm run dev               # interface, with live reload
+npm run dev               # with live reload
 npm test
-npm run build && npm run test:walkthrough -- a-video.mp4
-npm run build:trial       # a single HTML file, without server or sharing
+npm run build             # writes dist/index.html, the file people download
+npm run test:walkthrough -- a-video.mp4
 ```
 
-- `src/lib`: data model, statistics, keyboard entry and video cutting, without interface.
+- `src/lib`: data model, statistics, keyboard entry, files and video cutting, without interface.
 - `src/components`, `src/pages`: React interface.
 - `src/i18n`: translations.
-- `server`: Express API. The data are JSON files, one folder per account.
+
+To publish a version, change its number in `package.json`: once on `main`, GitHub builds the file and publishes it.
 
 ### Add a language
 
@@ -108,6 +107,6 @@ The English text in the code is the key of each translation. Copy `src/i18n/fr.t
 
 Changes go through a pull request.
 
-VolleySis is distributed under the [AGPL-3.0](LICENSE) licence. If you put a modified version online, you must offer its source code to its users: remember to change the link in `src/components/Footer.tsx`.
+VolleySis is distributed under the [AGPL-3.0](LICENSE) licence. If you distribute a modified version, offer its source code too: remember to change the link in `src/components/Footer.tsx`.
 
 Video cutting uses [Mediabunny](https://mediabunny.dev) (MPL-2.0).

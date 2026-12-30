@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Match } from './model.ts'
-import { ApiError, matches } from './storage.ts'
+import { ConflictError, matches } from './storage.ts'
 
 export type SaveState = 'saved' | 'saving' | 'error' | 'conflict'
 
@@ -42,7 +42,7 @@ export function useMatch(id: string) {
         if (!dirty.current) setState('saved')
       } catch (e) {
         dirty.current = true
-        if (e instanceof ApiError && e.status === 409) {
+        if (e instanceof ConflictError) {
           blocked.current = true
           setState('conflict')
         } else {

@@ -1,6 +1,5 @@
 import { LANGUAGES, changeLanguage, language, t } from '../i18n/index.ts'
 
-/** The AGPL asks to offer the source code to everyone using the application online. */
 const SOURCE_URL = 'https://github.com/will-git/volleysis'
 
 export const Footer = () => (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { destination, zoneCentre, zoneOf } from '../../src/lib/court.ts'
 import { upgradeMatch } from '../../src/lib/legacy.ts'
-import { DEFAULT_SETTINGS, addVideos, changeSet, isSetOver, placeVideo, playersOnCourt, pointOf, prepareShare, removeVideo, scores, setAt, setsWon, validateMatch, type Action } from '../../src/lib/model.ts'
+import { DEFAULT_SETTINGS, addVideos, changeSet, isClipSaved, isSetOver, placeVideo, playersOnCourt, pointOf, removeVideo, scores, setAt, setsWon, validateMatch, type Action } from '../../src/lib/model.ts'
 import { sampleMatch } from '../../src/lib/sample.ts'
 import { indicator, statistics, efficiency } from '../../src/lib/stats.ts'
 
@@ -96,7 +96,6 @@ it('follows the substitutions, and goes back to the lineup in the next set', () 
   expect(playersOnCourt(played, 2, { t: 90 })).toEqual([x, y])
   expect(scores(played.actions)).toEqual([{ set: 1, us: 0, them: 0 }])
   expect(validateMatch(played)).toBeTruthy()
-  expect(prepareShare(played, { withNames: true, withTeam: true, withOpponent: false }).actions).toEqual([])
 })
 
 describe('court', () => {
@@ -146,14 +145,17 @@ describe('statistics', () => {
   })
 })
 
-describe('sharing and import', () => {
+describe('clips and import', () => {
   const m = { ...sampleMatch('sample'), videos: [{ id: 'vid1', name: 'private.mp4', size: 1, set: 1 }] }
-  it('removes the names, the opponent and the private information', () => {
-    const p = prepareShare(m, { withNames: false, withTeam: true, withOpponent: false })
-    expect(JSON.stringify(p)).not.toMatch(/Sacha|private\.mp4/)
-    expect(p.actions.every((x) => x.side === 'us')).toBe(true)
-    expect(p.opponentPlayers).toEqual([])
-    expect(p.sets).toMatchObject(scores(m.actions))
+  it('knows when a saved clip no longer matches its action', () => {
+    const [x] = m.actions
+    const saved = { ...m, clipFiles: { [x.id]: { name: 'a.mp4', start: x.t - 3, end: x.t + 5 } } }
+    expect(validateMatch(saved)).toBe(saved)
+    expect(isClipSaved(x, saved)).toBe(true)
+    expect(isClipSaved({ ...x, t: x.t + 1 }, saved)).toBe(false)
+    expect(isClipSaved(x, { ...saved, settings: { ...m.settings, after: 8 } })).toBe(false)
+    expect(isClipSaved(x, m)).toBe(false)
+    for (const name of ['../a.mp4', 'a\\b.mp4', 'match.json']) expect(() => validateMatch({ ...m, clipFiles: { [x.id]: { name, start: 0, end: 1 } } })).toThrow()
   })
   it('converts the matches of the first trial versions, written in French', () => {
     const second = {

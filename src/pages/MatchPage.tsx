@@ -8,6 +8,7 @@ import { MatchForm } from '../components/MatchForm.tsx'
 import { OpponentAnalysis } from '../components/OpponentAnalysis.tsx'
 import { PlaylistControls } from '../components/PlaylistControls.tsx'
 import { Statistics } from '../components/Statistics.tsx'
+import { FolderNote, useFolder } from '../components/Folder.tsx'
 import { LineupDialog } from '../components/LineupDialog.tsx'
 import { VideoManager, VideoTabs } from '../components/Videos.tsx'
 import { t } from '../i18n/index.ts'
@@ -17,11 +18,11 @@ import type { ActionEntry } from '../lib/entry.ts'
 import { fileSize } from '../lib/format.ts'
 import { addVideos, chrono, clipRange, playersOnCourt, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
 import { formationAt, rallies } from '../lib/rotation.ts'
-import { TRIAL, matches, videoFiles } from '../lib/storage.ts'
+import { clipFiles, matches, videoFiles } from '../lib/storage.ts'
 import { useMatch, type SaveState } from '../lib/useMatch.ts'
 
 type Tab = 'entry' | 'stats' | 'opponent' | 'clips'
-const STATES: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', error: 'Not saved, trying again…', conflict: 'Changed elsewhere' }
+const STATES: Record<SaveState, string> = { saved: 'Saved in the folder', saving: 'Saving…', error: 'Not saved, trying again…', conflict: 'Changed elsewhere' }
 
 // Not yet part of the TypeScript library.
 type PermissionHandle = FileSystemFileHandle & Record<'queryPermission' | 'requestPermission', (o: { mode: 'read' }) => Promise<PermissionState>>
@@ -34,6 +35,9 @@ export function MatchPage({ id }: { id: string }) {
   const [files, setFiles] = useState<Record<string, File>>({})
   const [known, setKnown] = useState<Record<string, FileSystemFileHandle>>({})
   const [url, setUrl] = useState('')
+  /** Saved clip played when the video of its action is not open. */
+  const [clip, setClip] = useState<{ id: string; url: string } | null>(null)
+  const folder = useFolder()
   const [videoAlert, setVideoAlert] = useState('')
   /** Video on screen, by id: its index changes when another one is added before it. */
   const [videoId, setVideoId] = useState('')
@@ -66,6 +70,15 @@ export function MatchPage({ id }: { id: string }) {
     }).catch(() => {})
     return () => void (alive = false)
   }, [id, ids])
+  // A video placed next to the match, on this computer or another one, opens by itself.
+  useEffect(() => {
+    let alive = true
+    if (folder.state === 'open') for (const v of videos) void clipFiles.read(id, v.name).then((f) => {
+      if (f && alive && f.size === v.size) setFiles((x) => ({ [v.id]: f, ...x }))
+    })
+    return () => void (alive = false)
+  }, [id, ids, folder.state])
+  useEffect(() => () => void (clip && URL.revokeObjectURL(clip.url)), [clip])
   useEffect(() => {
     if (!file) return setUrl('')
     const u = URL.createObjectURL(file)
@@ -82,6 +95,7 @@ export function MatchPage({ id }: { id: string }) {
   const show = (i: number) => {
     const v = videos[i]
     if (!v || i === vi) return
+    setClip(null)
     rememberPosition()
     pending.current ??= { t: positions.current[v.id] ?? 0, play: false }
     setVideoAlert('')
@@ -142,10 +156,24 @@ export function MatchPage({ id }: { id: string }) {
   }
 
   const settings = match?.settings
+  const isOpen = (a: Action) => !!files[videos[a.video ?? 0]?.id]
+  const hasClip = (a: Action) => folder.state === 'open' && !!match?.clipFiles?.[a.id]
+  /** Without the video, the saved clip of the action takes its place. */
+  const playClip = (a: Action) => {
+    if (isOpen(a) || !hasClip(a)) return false
+    setVideoId(videos[a.video ?? 0]?.id ?? '')
+    void clipFiles.read(id, match!.clipFiles![a.id].name).then((f) => {
+      if (f) setClip({ id: a.id, url: URL.createObjectURL(f) })
+      else setVideoAlert(t('The file of this clip is no longer in the folder.'))
+    })
+    return true
+  }
   const seek = (a: Action) => {
     if (!settings) return
     const { start } = clipRange(a, settings)
     const i = a.video ?? 0
+    if (playClip(a)) return
+    setClip(null)
     pending.current = { t: start, play: true }
     if (i !== vi) return show(i)
     const v = video.current
@@ -163,7 +191,8 @@ export function MatchPage({ id }: { id: string }) {
   }
 
   const play = (actions: Action[], title: string) => {
-    const l = chrono(actions)
+    const watchable = actions.filter((a) => isOpen(a) || hasClip(a))
+    const l = chrono(watchable.length ? watchable : actions)
     setPlaylist({ title, actions: l, i: 0 })
     if (l[0]) seek(l[0])
   }
@@ -235,7 +264,11 @@ export function MatchPage({ id }: { id: string }) {
 
   const remove = async () => {
     await save().catch(() => {})
-    await matches.remove(id)
+    try {
+      await matches.remove(id)
+    } catch (e) {
+      return setVideoAlert(t((e as Error).message))
+    }
     await videoFiles.forget(id)
     location.hash = '#/'
   }
@@ -263,7 +296,7 @@ export function MatchPage({ id }: { id: string }) {
         <nav>
           {tabs.map(([x, label]) => <button key={x} aria-pressed={tab === x} onClick={() => setTab(x)}>{label}</button>)}
         </nav>
-        <span className={`save-state ${state}`} role="status">{t(STATES[state])}</span>
+        <span className={`save-state ${state}`} role="status">{state === 'saved' && folder.state !== 'open' ? t('Saved in this browser') : t(STATES[state])}</span>
         <details className="menu">
           <summary>{t('Match')}</summary>
           <div>
@@ -273,7 +306,7 @@ export function MatchPage({ id }: { id: string }) {
             <button onClick={() => window.print()}>{t('Print or save as PDF')}</button>
             <button onClick={() => download(new Blob([JSON.stringify(match)], { type: 'application/json' }), `volleysis_${match.date}_${match.opponent}.json`)}>{t('Export the match data')}</button>
             {match.actions.length > 0 && <button onClick={() => download(new Blob([encode(toDataVolley(match))]), `${match.date} ${match.team} - ${match.opponent}.dvw`)}>{t('Export for DataVolley (.dvw)')}</button>}
-            <ConfirmButton label={t('Delete the match')} confirmation={TRIAL ? t('Confirm the deletion') : t('Delete the match and its shares')} onConfirm={remove} />
+            <ConfirmButton label={t('Delete the match')} confirmation={match.clipFiles ? t('Delete the match and its saved clips') : t('Confirm the deletion')} onConfirm={remove} />
           </div>
         </details>
       </header>
@@ -293,6 +326,8 @@ export function MatchPage({ id }: { id: string }) {
             <video ref={video} src={url} controls playsInline preload="auto" onTimeUpdate={onTime} onSeeked={() => refresh((n) => n + 1)}
               onLoadedMetadata={onLoaded}
               onError={() => setVideoAlert(t('This browser cannot play this video. Try Chrome, or convert the video to MP4 (H.264).'))} />
+          ) : clip ? (
+            <video key={clip.id} src={clip.url} controls playsInline autoPlay onEnded={() => playlist && goTo(playlist.i + 1)} />
           ) : (
             <div className="no-video" onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
               e.preventDefault()
@@ -304,6 +339,10 @@ export function MatchPage({ id }: { id: string }) {
                 <button className={toReopen.length ? '' : 'primary'} onClick={() => pick(current)}>{current ? t('Choose the file') : t('Choose the videos')}</button>
               </div>
               <p className="muted">{!current && t('You can select several at once.')} {t('They stay on your computer.')}</p>
+              {(folder.state === 'locked' || folder.state === 'failed') && <FolderNote onChange={async () => {
+                // The folder may hold a more recent version.
+                if ((await matches.read(id)).version !== match.version) location.reload()
+              }} />}
             </div>
           )}
           <input ref={fileInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => {
@@ -311,6 +350,7 @@ export function MatchPage({ id }: { id: string }) {
             e.target.value = ''
             receive(l, pickTarget.current)
           }} />
+          {!url && clip && <p className="muted clip-note">{t('Saved clip.')} <button className="quiet" onClick={() => (toReopen.length ? reopen() : pick(current))}>{t('Open the whole video')}</button></p>}
           {videoAlert && <p className="alert" role="alert">{videoAlert}</p>}
           {playlist && (
             <div className="playlist">

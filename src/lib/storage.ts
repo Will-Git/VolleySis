@@ -1,161 +1,147 @@
-import { FIRST_VIDEO, upgradeMatch } from './legacy.ts'
-import { summarize, type AccountSummary, type Match, type MatchSummary, type Share, type ShareContent, type SharedAnalysis, type SharedTeam, type TeamLink } from './model.ts'
+// Matches live in the browser database, and in the folder chosen by the person as soon as it is open. Nothing else is contacted.
+import { folderHandle, idb } from './database.ts'
+import { MATCH_FILE, MatchFolder } from './folder.ts'
+import { summarize, type Match } from './model.ts'
 
-declare const __TRIAL__: boolean
-/** Trial version: a single HTML file, everything stays in the browser, no sharing. */
-export const TRIAL = __TRIAL__
+export { videoFiles } from './database.ts'
 
-export class ApiError extends Error {
-  status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
+/** The match was changed by another tab since it was read. */
+export class ConflictError extends Error {}
+
+// --- Folder
+
+export interface FolderStatus {
+  /** `locked`: the browser asks for the person's agreement again. `failed`: a file could not be written. */
+  state: 'unsupported' | 'none' | 'locked' | 'open' | 'failed'
+  name: string
+  /** Sub-folders whose match cannot be read. */
+  unreadable: string[]
+}
+// Not yet part of the TypeScript library.
+type Permission = Record<'queryPermission' | 'requestPermission', (o: { mode: 'readwrite' }) => Promise<PermissionState>>
+type Picker = (o: object) => Promise<FileSystemDirectoryHandle>
+const picker = () => (globalThis as { showDirectoryPicker?: Picker }).showDirectoryPicker
+
+let status: FolderStatus = { state: picker() ? 'none' : 'unsupported', name: '', unreadable: [] }
+let folder: MatchFolder | null = null
+let known: FileSystemDirectoryHandle | undefined
+const listeners = new Set<() => void>()
+function change(s: Partial<FolderStatus>) {
+  status = { ...status, ...s }
+  for (const f of listeners) f()
 }
 
-async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let res: Response
+/** Brings the folder and the browser to the same matches: the most recent version of each one wins. */
+async function synchronize(f: MatchFolder) {
+  const { matches: there, unreadable } = await f.readAll()
+  const here = new Map((await idb<Match[]>('matches', 'readonly', (s) => s.getAll())).map((m) => [m.id, m]))
+  for (const m of there) {
+    const mine = here.get(m.id)
+    if (!mine || mine.updatedAt < m.updatedAt) await idb('matches', 'readwrite', (s) => s.put(m))
+    if (!mine || mine.updatedAt <= m.updatedAt) here.delete(m.id)
+  }
+  for (const m of here.values()) await f.save(m)
+  return unreadable
+}
+async function open(h: FileSystemDirectoryHandle) {
+  const f = new MatchFolder(h)
   try {
-    res = await fetch(`./api/${path}`, init)
+    const unreadable = await synchronize(f)
+    folder = f
+    change({ state: 'open', name: h.name, unreadable })
   } catch (e) {
-    if (init.signal?.aborted) throw e
-    throw new ApiError(0, 'The server does not answer. Check your connection.')
-  }
-  if (res.status === 204) return undefined as T
-  const body = await res.json().catch(() => null)
-  if (!res.ok) throw new ApiError(res.status, body?.error ?? 'Server error.')
-  return body as T
-}
-const json = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-})
-
-// --- Browser database: matches in the trial version, and access to the video files in both.
-
-function database(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('volleysis', 2)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos')
-      const matches = db.createObjectStore('matches', { keyPath: 'id' })
-      // The first trial versions used another store. It is copied, and kept as a backup.
-      if (!db.objectStoreNames.contains('matchs')) return
-      const old = req.transaction!.objectStore('matchs').getAll()
-      old.onsuccess = () => {
-        for (const m of old.result) matches.put(upgradeMatch(m))
-      }
-    }
-    req.onsuccess = () => {
-      // Another tab opening a newer version must not be blocked by this one.
-      req.result.onversionchange = () => req.result.close()
-      resolve(req.result)
-    }
-    req.onerror = () => reject(req.error)
-    req.onblocked = () => reject(new Error('Close the other VolleySis tabs, then reload this page.'))
-  })
-}
-async function idb<T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await database()
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tr = db.transaction(store, mode)
-      const req = f(tr.objectStore(store))
-      tr.oncomplete = () => resolve(req.result)
-      tr.onerror = tr.onabort = () => reject(tr.error)
-    })
-  } finally {
-    db.close()
+    folder = null
+    change({ state: 'failed', name: h.name })
+    throw new Error('This folder cannot be used. Check that it still exists and that it can be changed.', { cause: e })
   }
 }
+const start = (async () => {
+  if (status.state === 'unsupported') return
+  known = await folderHandle.read()
+  if (!known) return
+  change({ state: 'locked', name: known.name })
+  if ((await (known as unknown as Permission).queryPermission({ mode: 'readwrite' })) === 'granted') await open(known)
+})().catch(() => {})
 
-type Handle = FileSystemFileHandle | undefined
-export const videoFiles = {
-  remember: (matchId: string, videoId: string, h: FileSystemFileHandle) =>
-    idb('videos', 'readwrite', (s) => s.put(h, `${matchId}/${videoId}`)).catch(() => {}),
-  /** The very first matches stored their only video under the match id. */
-  find: (matchId: string, videoId: string) =>
-    idb<Handle>('videos', 'readonly', (s) => s.get(`${matchId}/${videoId}`))
-      .then((h) => h ?? (videoId === FIRST_VIDEO ? idb<Handle>('videos', 'readonly', (s) => s.get(matchId)) : undefined))
-      .catch(() => undefined),
-  forget: (matchId: string) =>
-    idb('videos', 'readwrite', (s) => s.delete(IDBKeyRange.bound(matchId, `${matchId}/\uffff`))).catch(() => {}),
+const cancelled = (e: unknown) => (e as Error).name === 'AbortError'
+export const library = {
+  status: () => status,
+  subscribe: (f: () => void) => {
+    listeners.add(f)
+    return () => void listeners.delete(f)
+  },
+  /** Must follow a click. Returns false when the person gives up. */
+  choose: async (): Promise<boolean> => {
+    let h: FileSystemDirectoryHandle
+    try {
+      h = await picker()!({ id: 'volleysis', mode: 'readwrite', startIn: 'documents' })
+    } catch (e) {
+      if (cancelled(e)) return false
+      throw e
+    }
+    if (await h.getFileHandle(MATCH_FILE).then(() => true, () => false))
+      throw new Error('This is the folder of a single match. Choose the one that contains it.')
+    await open(h)
+    known = h
+    await folderHandle.remember(h)
+    return true
+  },
+  /** Must follow a click: the browser asks again after a restart. */
+  unlock: async (): Promise<boolean> => {
+    if (!known) return library.choose()
+    if ((await (known as unknown as Permission).requestPermission({ mode: 'readwrite' })) !== 'granted') return false
+    await open(known)
+    return true
+  },
+}
+
+export const clipFiles = {
+  save: async (m: Match, name: string, clip: Blob) => {
+    if (!folder) throw new Error('Open the folder first.')
+    await folder.saveClip(m, name, clip)
+  },
+  remove: async (m: Match, name: string) => void (await folder?.removeFile(m.id, name)),
+  /** A clip, or a video the person put next to the match. */
+  read: async (matchId: string, name: string) => folder?.readFile(matchId, name).catch(() => undefined),
 }
 
 // --- Matches
 
-const localMatches = {
-  list: async () => (await idb<Match[]>('matches', 'readonly', (s) => s.getAll())).map(summarize),
+async function toFolder(m: Match) {
+  if (!folder) return
+  try {
+    await folder.save(m)
+    if (status.state !== 'open') change({ state: 'open' })
+  } catch {
+    // The browser keeps the match: it reaches the folder with the next change, or when the folder is opened again.
+    change({ state: 'failed' })
+  }
+}
+
+export const matches = {
+  list: async () => {
+    await start
+    return (await idb<Match[]>('matches', 'readonly', (s) => s.getAll())).map(summarize)
+  },
   read: async (id: string) => {
+    await start
     const m = await idb<Match | undefined>('matches', 'readonly', (s) => s.get(id))
-    if (!m) throw new ApiError(404, 'This match does not exist.')
+    if (!m) throw new Error('This match does not exist.')
     return m
   },
   save: async (m: Match) => {
+    const stored = await idb<Match | undefined>('matches', 'readonly', (s) => s.get(m.id))
+    if (stored && stored.version !== m.version) throw new ConflictError('This match was changed elsewhere.')
     const next = { ...m, version: m.version + 1, updatedAt: new Date().toISOString() }
     await idb('matches', 'readwrite', (s) => s.put(next))
+    await toFolder(next)
     return { version: next.version, updatedAt: next.updatedAt }
   },
-  remove: async (id: string) => void (await idb('matches', 'readwrite', (s) => s.delete(id))),
-}
-const remoteMatches: typeof localMatches = {
-  list: () => api<MatchSummary[]>('matches'),
-  read: (id) => api<Match>(`matches/${id}`),
-  save: (m) => api(`matches/${m.id}`, json('PUT', m)),
-  remove: (id) => api(`matches/${id}`, { method: 'DELETE' }),
-}
-export const matches = TRIAL ? localMatches : remoteMatches
-
-export type SessionState = { signedIn: false } | { signedIn: true; username: string; admin: boolean }
-export const session = {
-  state: (): Promise<SessionState> =>
-    TRIAL ? Promise.resolve({ signedIn: true, username: '', admin: false }) : api<SessionState>('session'),
-  open: (username: string, password: string) => api<void>('session', json('POST', { username, password })),
-  close: () => api<void>('session', { method: 'DELETE' }),
-}
-
-const pageUrl = (route: string) => `${location.href.split('#')[0]}#/${route}`
-
-export const accounts = {
-  list: () => api<AccountSummary[]>('accounts'),
-  /** Link to create an account, or to choose a new password when the account exists. */
-  invite: async (accountId?: string) =>
-    pageUrl(`invitation/${(await api<{ token: string }>('accounts/invitations', json('POST', { accountId }))).token}`),
-  remove: (id: string) => api<void>(`accounts/${id}`, { method: 'DELETE' }),
-  invitation: (token: string) => api<{ username: string | null }>(`invitations/${token}`),
-  accept: (token: string, username: string, password: string) =>
-    api<void>(`invitations/${token}`, json('POST', { username, password })),
-}
-
-export const shares = {
-  list: (matchId: string) => api<Share[]>(`shares?match=${matchId}`),
-  create: (p: ShareContent & { matchId: string; forTeam: boolean; clips: string[]; days: number | null }) =>
-    /** `missing`: clips the server does not already have. */
-    api<Share & { missing: string[] }>('shares', json('POST', p)),
-  sendClip: (id: string, actionId: string, clip: Blob, signal?: AbortSignal) =>
-    api<void>(`shares/${id}/clips/${actionId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'video/mp4' },
-      body: clip,
-      signal,
-    }),
-  publish: (id: string) => api<Share>(`shares/${id}/publish`, { method: 'POST' }),
-  remove: (id: string) => api<void>(`shares/${id}`, { method: 'DELETE' }),
-  open: (id: string) => api<SharedAnalysis>(`public/${id}`),
-  clipUrl: (id: string, actionId: string) => `./api/public/${id}/clips/${actionId}.mp4`,
-  address: (id: string) => pageUrl(`share/${id}`),
-}
-
-export const teamLinks = {
-  find: async (team: string) => (await api<{ link: TeamLink | null }>(`team-links?team=${encodeURIComponent(team)}`)).link,
-  create: (team: string) => api<TeamLink>('team-links', json('POST', { team })),
-  changeCode: (id: string, code: string) => api<TeamLink>(`team-links/${id}`, json('PUT', { code })),
-  disable: (id: string) => api<void>(`team-links/${id}`, { method: 'DELETE' }),
-  address: (id: string) => pageUrl(`team/${id}`),
-  open: (id: string) => api<SharedTeam>(`public/team/${id}`),
-  giveCode: (id: string, code: string) => api<void>(`public/team/${id}/code`, json('POST', { code })),
-  match: (id: string, matchId: string) => api<SharedAnalysis>(`public/team/${id}/${matchId}`),
-  clipUrl: (id: string, matchId: string, actionId: string) => `./api/public/team/${id}/${matchId}/clips/${actionId}.mp4`,
+  remove: async (id: string) => {
+    // It would come back from the folder.
+    if (status.state === 'locked' || status.state === 'failed') throw new Error('Open the folder before deleting a match.')
+    const m = await matches.read(id)
+    await folder?.remove(m)
+    await idb('matches', 'readwrite', (s) => s.delete(id))
+  },
 }

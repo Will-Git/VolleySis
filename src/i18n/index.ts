@@ -12,7 +12,7 @@ export const LANGUAGES: Record<string, { name: string; dictionary: Dictionary }>
 const STORAGE_KEY = 'volleysis.language'
 
 function detect(): string {
-  // The server also imports the data model: it has no page and keeps English.
+  // The tests have no page and keep English.
   if (typeof document === 'undefined') return 'en'
   let wanted: (string | null)[] = [...navigator.languages]
   try {

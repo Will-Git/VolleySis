@@ -1,16 +1,18 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 
-// `vite build`: the application served by the server.
-// `vite build --mode trial`: a single HTML file, opened with a double click, without a server.
-export default defineConfig(({ mode }) => {
-  const trial = mode === 'trial'
-  return {
-    base: './',
-    plugins: [react(), ...(trial ? [viteSingleFile()] : [])],
-    define: { __TRIAL__: JSON.stringify(trial) },
-    build: { outDir: trial ? 'dist-trial' : 'dist', target: 'es2023', chunkSizeWarningLimit: 1500 },
-    server: { proxy: { '/api': 'http://localhost:3000' } },
-  }
+/** The browser itself refuses any connection from the page: nothing can leave the computer. */
+const offline: Plugin = {
+  name: 'offline',
+  apply: 'build',
+  transformIndexHtml: (html) => html.replace('<head>', `<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; media-src blob:; base-uri 'none'; form-action 'none'" />`),
+}
+
+// The build is a single HTML file, opened with a double click.
+export default defineConfig({
+  base: './',
+  plugins: [react(), viteSingleFile(), offline],
+  build: { target: 'es2023', chunkSizeWarningLimit: 1500 },
 })

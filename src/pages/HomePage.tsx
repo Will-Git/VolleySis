@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Accounts } from '../components/Accounts.tsx'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FolderNote } from '../components/Folder.tsx'
 import { Footer } from '../components/Footer.tsx'
 import { Logo } from '../components/Logo.tsx'
 import { MatchForm } from '../components/MatchForm.tsx'
@@ -8,21 +8,24 @@ import { longDate } from '../lib/format.ts'
 import { upgradeMatch } from '../lib/legacy.ts'
 import { DEFAULT_SETTINGS, INVALID_MATCH, setsWon, validateMatch, type Match, type MatchSummary } from '../lib/model.ts'
 import { isSample, sampleMatch } from '../lib/sample.ts'
-import { TRIAL, matches } from '../lib/storage.ts'
+import { matches } from '../lib/storage.ts'
 
-export function HomePage({ username, admin, onSignOut }: { username: string; admin: boolean; onSignOut: () => void }) {
+export function HomePage() {
   const [list, setList] = useState<MatchSummary[] | null>(null)
   const [draft, setDraft] = useState<Match | null>(null)
   const [error, setError] = useState('')
   const file = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    document.title = 'VolleySis'
+  const load = useCallback(() => {
     matches.list().then(
       (l) => setList(l.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt))),
       (e: Error) => setError(t(e.message)),
     )
   }, [])
+  useEffect(() => {
+    document.title = 'VolleySis'
+    load()
+  }, [load])
 
   const create = async (m: Match) => {
     try {
@@ -54,7 +57,7 @@ export function HomePage({ username, admin, onSignOut }: { username: string; adm
     setError('')
     try {
       const m = validateMatch(upgradeMatch(JSON.parse(await f.text())))
-      await create({ ...m, id: crypto.randomUUID(), version: 0 })
+      await create({ ...m, id: crypto.randomUUID(), version: 0, clipFiles: undefined })
     } catch {
       setError(t(INVALID_MATCH))
     }
@@ -64,9 +67,8 @@ export function HomePage({ username, admin, onSignOut }: { username: string; adm
     <main className="home">
       <header className="page-head">
         <h1><Logo /></h1>
-        {!TRIAL && <div className="actions"><span className="muted">{username}</span><button className="quiet" onClick={onSignOut}>{t('Sign out')}</button></div>}
       </header>
-      {TRIAL && <p className="note">{t('Trial version: the matches stay in this browser. Export them to use them elsewhere. Sharing by link comes with the version installed on a server.')}</p>}
+      <FolderNote onChange={load} />
       {error && <p className="alert" role="alert">{error}</p>}
       <div className="actions">
         <button className="primary" onClick={prepare} disabled={!list}>{t('New match')}</button>
@@ -97,7 +99,6 @@ export function HomePage({ username, admin, onSignOut }: { username: string; adm
           </li>
         ))}
       </ul>
-      {admin && <Accounts me={username} />}
       <Footer />
       {draft && <MatchForm title={t('New match')} match={draft} templates={templates} onSubmit={create} onClose={() => setDraft(null)} />}
     </main>

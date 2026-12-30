@@ -1,32 +1,35 @@
 // Complete walkthrough in a real browser: npm run build && npm run test:walkthrough -- video.mp4 [screenshot folder]
 import assert from 'node:assert/strict'
 import { copyFile, link, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { chromium, type Page } from 'playwright'
-import { createApp } from '../server/app.ts'
 
 const [video, screenshots] = process.argv.slice(2)
 assert(video, 'Give a video of at least one minute.')
 
 const folder = await mkdtemp(path.join(tmpdir(), 'volleysis-'))
-const { app, accounts } = await createApp({ folder })
-const server = app.listen(0)
-const address = `http://localhost:${(server.address() as AddressInfo).port}`
-const browser = await chromium.launch({ executablePath: process.env.CHROME })
+// The only answer given to the page is its own file: everything else has to work without a network.
+// People open it from the disk (file://), where Chrome refuses the private folder used below.
+const address = 'http://localhost/volleysis.html'
+const browser = await chromium.launchPersistentContext(path.join(folder, 'profile'), {
+  executablePath: process.env.CHROME, viewport: { width: 1440, height: 900 }, locale: 'en-GB', acceptDownloads: true,
+})
+await browser.route('**/*', (r) => (r.request().url() === address ? r.fulfill({ path: 'dist/index.html' }) : r.abort()))
+// The native pickers cannot be driven: a file input replaces the first one, a folder private to the browser the second one.
+await browser.addInitScript(() => {
+  delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker
+  Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Volley', { create: true }) })
+})
 const errors: string[] = []
 const overflows: string[] = []
 
-async function open(width = 1440, height = 900): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width, height }, locale: 'en-GB', acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
-  // The native picker cannot be driven: the application falls back to a file input.
-  await context.addInitScript(() => delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker)
-  const p = await context.newPage()
+async function open(): Promise<Page> {
+  const p = await browser.newPage()
   p.setDefaultTimeout(10_000)
   p.on('pageerror', (e) => errors.push(e.message))
-  // The 401 that triggers the code request is expected.
-  p.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && errors.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  p.on('request', (q) => /^(https?|wss?):/.test(q.url()) && q.url().split('#')[0] !== address && errors.push(`request to ${q.url()}`))
   return p
 }
 const shoot = (p: Page, name: string) => screenshots && p.screenshot({ path: path.join(screenshots, `${name}.png`) })
@@ -53,10 +56,7 @@ const jerseys = (p: Page) => p.locator('.entry .jerseys b').allInnerTexts()
 
 try {
   const p = await open()
-  await p.goto(`${address}/#/invitation/${await accounts.invite({ admin: true })}`)
-  await p.getByLabel('Username').fill('Test')
-  await p.getByLabel('Password').fill('test password')
-  await p.getByRole('button', { name: 'Create my account' }).click()
+  await p.goto(address)
 
   // Create a match
   await p.getByRole('button', { name: 'New match' }).click()
@@ -199,87 +199,85 @@ try {
   const [file] = await Promise.all([p.waitForEvent('download', { timeout: 60_000 }), p.getByRole('button', { name: 'Download as a single montage' }).click()])
   assert((await stat(await file.path())).size > 100_000)
 
-  // Publish for the players, with a code
-  await p.getByRole('button', { name: 'Publish for the players' }).click()
-  await p.getByText('Match published for the players.').waitFor({ timeout: 60_000 })
-  await p.getByLabel('Access code').fill('smash')
-  await p.getByRole('button', { name: 'Save the code' }).click()
-  await p.getByRole('button', { name: 'Save the code' }).waitFor({ state: 'detached' })
+  // Save the clips and the match in a folder
+  await p.getByRole('button', { name: 'Save 3 clips in the folder' }).click()
+  await p.getByText('3 clips saved in the folder of the match.').waitFor({ timeout: 60_000 })
+  await p.getByRole('button', { name: 'All the clips are saved' }).waitFor()
+  await p.getByText('Saved in the folder', { exact: true }).waitFor()
   await shoot(p, '5-clips')
-  const teamLink = await p.locator('.team-link a').getAttribute('href')
-  // Link to this match only, statistics only and without names
-  await p.getByRole('button', { name: 'Link to this match only' }).click()
-  await p.getByLabel('Statistics only').check()
-  await p.getByLabel('Show the players’ names').uncheck()
-  await p.getByRole('button', { name: 'Create the link' }).click()
-  await p.getByText('Link created.').waitFor()
-  const matchLink = await p.locator('.links a').first().getAttribute('href')
+  const saved = await p.evaluate(async () => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Volley')
+    const files: string[] = []
+    for await (const d of root.values()) if (d.kind === 'directory') for await (const f of d.values()) files.push(`${d.name}/${f.name}`)
+    return files.sort()
+  })
+  assert.equal(saved.length, 4)
+  assert(saved.every((f) => / Home Club - Visitors\//.test(f)))
+  assert.equal(saved.filter((f) => f.endsWith('.mp4')).length, 3)
+  // A longer clip has to be cut again
+  await p.locator('.durations select').last().selectOption('6')
+  await p.getByRole('button', { name: 'Save 3 clips in the folder' }).waitFor()
+  await p.locator('.durations select').last().selectOption('5')
+  await p.getByRole('button', { name: 'All the clips are saved' }).waitFor()
+  await p.waitForTimeout(800)
+  await p.close()
 
-  // What a player sees on her phone, without an account
-  const q = await open(390, 780)
-  await q.goto(teamLink!)
-  await q.getByLabel('Team code').fill('smash')
-  await q.getByRole('button', { name: 'Open' }).click()
-  await q.locator('.sheet').first().waitFor()
-  assert.equal(await q.locator('video').count(), 0)
-  assert(!(await q.locator('body').innerText()).includes('Opp. 8'))
-  await shoot(q, '6-players-team')
-  await q.getByLabel('Selection').selectOption('7 Sacha')
-  await q.locator('.player-sheet').getByText('Attack').waitFor()
-  assert.equal(await q.locator('.player-sheet .indicator b').first().innerText(), '+100 %')
-  await shoot(q, '6-players-stats')
-  await q.getByRole('button', { name: 'Clips (2)' }).click()
-  await videoReady(q)
-  assert((await q.evaluate(() => document.querySelector('video')!.duration)) > 7)
-  await shoot(q, '6-players-clips')
-  for (const [w, h] of [[390, 780], [820, 1180], [1180, 820], [1440, 900]]) {
-    await q.setViewportSize({ width: w, height: h })
-    await q.waitForTimeout(80)
-    await shoot(q, `player-${w}x${h}`)
-    if (await q.evaluate(() => document.documentElement.scrollHeight > innerHeight + 2 || document.documentElement.scrollWidth > innerWidth + 2)) overflows.push(`${w}x${h} player`)
-  }
-  // The choice is remembered on the device
+  // On another computer: nothing in the browser, only the folder. The clips play without the videos.
+  const q = await open()
+  await q.goto('about:blank')
+  await q.goto(address)
+  await q.getByText('Saved in the folder “Volley”.').waitFor()
+  await q.evaluate(() => new Promise((resolve) => {
+    const req = indexedDB.open('volleysis')
+    req.onsuccess = () => {
+      const tr = req.result.transaction(['matches', 'videos'], 'readwrite')
+      tr.objectStore('matches').clear()
+      tr.objectStore('videos').clear()
+      tr.oncomplete = () => resolve(req.result.close())
+    }
+  }))
   await q.reload()
-  await q.locator('.player-sheet').waitFor()
-  const s = await open()
-  await s.goto(matchLink!)
-  await s.locator('.sheet').first().waitFor()
-  assert(!(await s.locator('body').innerText()).includes('Sacha'))
-  assert.equal(await s.locator('video').count(), 0)
-  assert.equal(await s.locator('.figure').count(), 0)
+  await q.getByText('No match yet.').waitFor()
+  await shoot(q, '6-choose-folder')
+  await q.getByRole('button', { name: 'Choose the folder' }).click()
+  await q.getByText('Home Club – Visitors').click()
+  await q.getByRole('button', { name: /^Clips/ }).click()
+  await q.locator('.clips .open').first().click()
+  await videoReady(q)
+  assert.match(await q.locator('video').getAttribute('src') ?? '', /^blob:/)
+  assert(Math.abs((await q.evaluate(() => document.querySelector('video')!.duration)) - 8) < 0.5)
+  await q.getByText('Saved clip.').waitFor()
+  await shoot(q, '6-clip-without-video')
+  // The montage no longer needs the videos either
+  const [again] = await Promise.all([q.waitForEvent('download', { timeout: 60_000 }), q.getByRole('button', { name: 'Download as a single montage' }).click()])
+  assert((await stat(await again.path())).size > 100_000)
+  // A statistic plays the saved passages
+  await q.getByRole('button', { name: 'My team' }).click()
+  await q.getByRole('button', { name: /7 Sacha, attack: kill/ }).click()
+  await videoReady(q)
 
-  // A player reads all her skills of a complete match without scrolling her phone
-  await p.goto(`${address}/#/`)
-  await p.getByRole('button', { name: 'See a sample match' }).click()
-  await p.getByRole('button', { name: /^Clips/ }).click()
-  await p.getByRole('button', { name: 'Publish for the players' }).click()
-  await p.getByText('Match published for the players.').waitFor()
-  await q.goto((await p.locator('.team-link a').getAttribute('href'))!)
-  await q.setViewportSize({ width: 390, height: 780 })
-  for (const l of ['en', 'fr']) {
-    await q.locator('footer select').selectOption(l)
-    await q.locator(`html[lang=${l}] .selection select`).selectOption('7 Sacha')
-    await q.locator('.player-sheet').waitFor()
-    await shoot(q, `6-players-sheet-${l}`)
-    const [needed, visible] = await q.locator('.player-sheet').evaluate((e) => [e.scrollHeight, e.clientHeight])
-    if (needed > visible + 2) overflows.push(`player sheet on a phone, ${l}: ${needed} in ${visible}`)
-  }
+  // The folder opens by itself the next time
+  await q.goto('about:blank')
+  await q.goto(address)
+  await q.getByText('Saved in the folder “Volley”.').waitFor()
+  await q.getByRole('button', { name: 'See a sample match' }).click()
+  await q.getByText('Saved in the folder', { exact: true }).waitFor()
 
   // Every tab fits in the window in both languages, from an upright iPad to a large screen
-  const matchUrl = p.url()
+  const matchUrl = q.url()
   for (const l of ['en', 'fr']) {
-    await p.goto(`${address}/#/`)
-    await p.locator('footer select').selectOption(l)
-    await p.locator(`html[lang=${l}] .matches li`).nth(1).waitFor()
-    await shoot(p, `7-home-${l}`)
-    await p.goto(matchUrl)
+    await q.goto(`${address}#/`)
+    await q.locator('footer select').selectOption(l)
+    await q.locator(`html[lang=${l}] .matches li`).nth(1).waitFor()
+    await shoot(q, `7-home-${l}`)
+    await q.goto(matchUrl)
     for (const [w, h] of [[1440, 900], [820, 1180], [1180, 820], [1024, 768], [1280, 650], [1920, 970], [390, 780]]) {
-      await p.setViewportSize({ width: w, height: h })
+      await q.setViewportSize({ width: w, height: h })
       for (const [i, tab] of [[0, 'entry'], [1, 'stats'], [1, 'rotations'], [2, 'opponent'], [2, 'opponent-rotations'], [3, 'clips']] as const) {
-        await p.locator('nav button').nth(i).click()
-        if (tab.endsWith('rotations')) await p.getByRole('button', { name: 'Rotations' }).click()
-        await p.waitForTimeout(80)
-        const out = await p.evaluate(() => {
+        await q.locator('nav button').nth(i).click()
+        if (tab.endsWith('rotations')) await q.getByRole('button', { name: 'Rotations' }).click()
+        await q.waitForTimeout(80)
+        const out = await q.evaluate(() => {
           const l = [document.documentElement, ...(innerWidth > 620 ? document.querySelectorAll('.fit') : [])].filter(
             (e) => e.clientHeight && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
           )
@@ -289,17 +287,16 @@ try {
             ...(innerWidth > 620 && bar > 70 ? [`bar ${bar}`] : []),
           ]
         })
-        await shoot(p, `screen-${l}-${w}x${h}-${tab}`)
+        await shoot(q, `screen-${l}-${w}x${h}-${tab}`)
         if (out.length) overflows.push(`${l} ${w}x${h} ${tab}: ${out.join(', ')}`)
       }
     }
-    await p.setViewportSize({ width: 1440, height: 900 })
+    await q.setViewportSize({ width: 1440, height: 900 })
   }
   assert.deepEqual(overflows, [])
   assert.deepEqual(errors, [])
   console.log('Walkthrough complete.')
 } finally {
   await browser.close()
-  server.close()
   await rm(folder, { recursive: true, force: true })
 }

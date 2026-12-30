@@ -4,8 +4,7 @@ import { expect, it } from 'vitest'
 import { fr } from '../../src/i18n/fr.ts'
 import { EVENTS, INVALID_MATCH, POSITIONS, SKILLS, STYLES } from '../../src/lib/model.ts'
 
-const sources = ['src', 'server']
-  .flatMap((d) => readdirSync(d, { recursive: true, encoding: 'utf8' }).map((f) => path.join(d, f)))
+const sources = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((f) => path.join('src', f))
   .filter((f) => /\.tsx?$/.test(f) && !f.includes('i18n'))
   .map((f) => readFileSync(f, 'utf8'))
 const find = (pattern: RegExp) => sources.flatMap((s) => [...s.matchAll(pattern)].map((m) => m[1]))
@@ -19,7 +18,7 @@ it('has a French text for every text of the interface', () => {
     ...Object.values(STYLES).flat().map((s) => s.label),
     ...EVENTS.map((e) => e.label),
     ...POSITIONS.flatMap((p) => [p.label, p.plural]),
-    ...['Out', 'Net', 'Eff.', 'B-', 'B+', 'H-', 'H+', 'Saved', 'Saving…', 'Not saved, trying again…', 'Changed elsewhere', INVALID_MATCH],
+    ...['Out', 'Net', 'Eff.', 'B-', 'B+', 'H-', 'H+', 'Saved in the folder', 'Saving…', 'Not saved, trying again…', 'Changed elsewhere', INVALID_MATCH],
   ]
   expect(texts.length).toBeGreaterThan(200)
   expect([...new Set(texts)].filter((x) => typeof fr[x] !== 'string')).toEqual([])
@@ -37,7 +36,7 @@ it('has a French text for every error', () => {
     ...find(/error\(.*\? '([^']+)' :/g),
     ...find(/^const [A-Z_]+ = '([A-Z][^']+\.)'/gm),
   ]
-  expect(texts.length).toBeGreaterThan(30)
+  expect(texts.length).toBeGreaterThan(20)
   expect([...new Set(texts)].filter((x) => !(x in fr))).toEqual([])
 })
 

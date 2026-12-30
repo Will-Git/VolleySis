@@ -48,7 +48,7 @@ export async function cut(
   { maxHeight = 720, bitrate = 2_500_000, withSound = true, signal, onProgress }: CutOptions = {},
 ): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined')
-    throw new CutError('This browser cannot cut videos. Use a recent version of Chrome, Edge or Safari, on an https address.')
+    throw new CutError('This browser cannot cut videos. Use a recent version of Chrome, Edge or Safari.')
   const inputs: Input[] = []
   const sources = new Map<Blob, Source>()
   let size: { width: number; height: number } | undefined
