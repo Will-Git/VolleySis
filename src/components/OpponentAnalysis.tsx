@@ -75,7 +75,7 @@ function Paths({ type, players, actions, sets, onPlay, isPlayable = () => true }
   const theirs = (id: string, what: string) => `${t('Opp.')} ${nameOf(id)}, ${what.toLowerCase()}`
 
   if (!all.length)
-    return <p className="empty">{type === 'attack' ? t('No opponent attack yet.') : t('No opponent serve yet.')} {t('While recording, switch to the opponent, then click where the ball starts and ends on the court.')}</p>
+    return <p className="empty">{type === 'attack' ? t('No opponent attack yet.') : t('No opponent serve yet.')} {t('In Recording, click where the ball starts and ends on the court.')}</p>
 
   return (
     <>

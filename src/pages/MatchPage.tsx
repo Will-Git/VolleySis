@@ -16,19 +16,23 @@ import { encode, toDataVolley } from '../lib/datavolley.ts'
 import { download } from '../lib/download.ts'
 import type { ActionEntry } from '../lib/entry.ts'
 import { fileSize } from '../lib/format.ts'
-import { addVideos, chrono, clipRange, playersOnCourt, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
+import { addVideos, chrono, clipRange, isPoint, playersOnCourt, scoreText, scores, setAt, type Action, type Player, type Side, type Video } from '../lib/model.ts'
 import { formationAt, rallies } from '../lib/rotation.ts'
 import { clipFiles, matches, videoFiles } from '../lib/storage.ts'
 import { useMatch, type SaveState } from '../lib/useMatch.ts'
 
-type Tab = 'entry' | 'stats' | 'opponent' | 'clips'
+type Tab = 'entry' | 'stats' | 'clips'
 const STATES: Record<SaveState, string> = { saved: 'Saved in the folder', saving: 'Saving…', error: 'Not saved, trying again…', conflict: 'Changed elsewhere' }
 
 // Not yet part of the TypeScript library.
 type PermissionHandle = FileSystemFileHandle & Record<'queryPermission' | 'requestPermission', (o: { mode: 'read' }) => Promise<PermissionState>>
 type FilePicker = (o: object) => Promise<FileSystemFileHandle[]>
 
-export function MatchPage({ id }: { id: string }) {
+/** The player may still be reading the video it is leaving. */
+const release = (url: string) => void setTimeout(() => URL.revokeObjectURL(url), 5000)
+
+/** One match, analysed one team at a time: each side has its own recording, statistics and clips. */
+export function MatchPage({ id, side }: { id: string; side: Side }) {
   const { match, state, error, update, save } = useMatch(id)
   const [tab, setTab] = useState<Tab>('entry')
   const [editing, setEditing] = useState(false)
@@ -44,6 +48,8 @@ export function MatchPage({ id }: { id: string }) {
   const [dialog, setDialog] = useState<'videos' | 'lineup' | null>(null)
   const [playlist, setPlaylist] = useState<{ title: string; actions: Action[]; i: number } | null>(null)
   const [latest, setLatest] = useState<string | null>(null)
+  /** Set chosen by hand for the next action. Otherwise it follows the actions around. */
+  const [chosenSet, setChosenSet] = useState<number | null>(null)
   const [courtSlot, setCourtSlot] = useState<HTMLElement | null>(null)
   const [, refresh] = useState(0)
   const video = useRef<HTMLVideoElement>(null)
@@ -78,16 +84,23 @@ export function MatchPage({ id }: { id: string }) {
     })
     return () => void (alive = false)
   }, [id, ids, folder.state])
-  useEffect(() => () => void (clip && URL.revokeObjectURL(clip.url)), [clip])
+  useEffect(() => () => void (clip && release(clip.url)), [clip])
   useEffect(() => {
     if (!file) return setUrl('')
     const u = URL.createObjectURL(file)
     setUrl(u)
-    return () => URL.revokeObjectURL(u)
+    return () => release(u)
   }, [file])
+  const analysis = side === 'us' ? t('My team') : t('Opponent')
   useEffect(() => {
-    if (match) document.title = `${match.team} – ${match.opponent}`
-  }, [match?.team, match?.opponent])
+    // Also the name of a PDF.
+    if (match) document.title = `${match.team} – ${match.opponent}, ${analysis.toLowerCase()}`
+  }, [match?.team, match?.opponent, analysis])
+  useEffect(() => {
+    setPlaylist(null)
+    setLatest(null)
+  }, [side])
+  useEffect(() => setChosenSet(null), [side, current?.id])
 
   const rememberPosition = () => {
     if (current && video.current) positions.current[current.id] = video.current.currentTime
@@ -206,7 +219,7 @@ export function MatchPage({ id }: { id: string }) {
   const situation = () => {
     if (!match) return null
     const here = { t: Math.ceil((video.current?.currentTime ?? 0) * 100) / 100, video: vi }
-    const set = setAt(here, match)
+    const set = chosenSet ?? setAt(here, match)
     return { set, onCourt: playersOnCourt(match, set, here), formation: formationAt(match, set, here) }
   }
   const now = situation()
@@ -226,16 +239,16 @@ export function MatchPage({ id }: { id: string }) {
     }
   }
 
-  const record = useCallback((entry: ActionEntry, time: number, side: Side, set: number | null) => {
+  const record = useCallback((entry: ActionEntry, time: number) => {
     const newId = crypto.randomUUID()
     update((m) => {
-      const common = { id: newId, t: Math.round(time * 100) / 100, ...(vi && { video: vi }), set: set ?? setAt({ t: time, video: vi }, m) }
+      const common = { id: newId, t: Math.round(time * 100) / 100, ...(vi && { video: vi }), set: chosenSet ?? setAt({ t: time, video: vi }, m) }
       if (entry.type === 'substitution') {
         const playerId = (n: number) => m.players.find((p) => p.number === n)!.id
         return { ...m, actions: [...m.actions, { ...common, side: 'us', type: 'substitution', playerId: playerId(entry.incoming), outId: playerId(entry.outgoing), result: null }] }
       }
       if (!('number' in entry))
-        return { ...m, actions: [...m.actions, { ...common, side: 'us', type: entry.type, playerId: null, result: null }] }
+        return { ...m, actions: [...m.actions, { ...common, side, type: entry.type, playerId: null, result: null }] }
       const { number, ...skill } = entry
       const roster = side === 'us' ? m.players : m.opponentPlayers
       const same = roster.find((p) => p.number === number)
@@ -248,15 +261,21 @@ export function MatchPage({ id }: { id: string }) {
       }
     })
     setLatest(newId)
-  }, [update, vi])
+    setChosenSet(null)
+  }, [update, vi, side, chosenSet])
   const undo = useCallback(() => {
-    // Actions are stored in the order they were recorded: the last one is the latest.
-    update((m) => ({ ...m, actions: m.actions.slice(0, -1) }))
+    // Actions are stored in the order they were recorded: the last one is the latest. The other analysis is left alone.
+    update((m) => {
+      const last = m.actions.findLast((a) => a.side === side && (m.withScore || !isPoint(a)))
+      return { ...m, actions: m.actions.filter((a) => a !== last) }
+    })
     setLatest(null)
-  }, [update])
+  }, [update, side])
   const stopPlaylist = useCallback(() => setPlaylist(null), [])
 
-  const sets = useMemo(() => scores(match?.actions ?? []), [match?.actions])
+  const all = useMemo(() => (match ? scores(match) : []), [match])
+  /** Sets in which this team was recorded. */
+  const sets = all.filter((s) => match!.actions.some((a) => a.set === s.set && a.side === side && !isPoint(a)))
   const points = useMemo(() => (match ? rallies(match) : []), [match])
 
   if (error) return <p className="centered alert">{t(error)} <a href="#/">{t('Back to the matches')}</a></p>
@@ -272,16 +291,17 @@ export function MatchPage({ id }: { id: string }) {
     await videoFiles.forget(id)
     location.hash = '#/'
   }
+  /** A point may come from the other analysis, which has its own clips. */
+  const own = (list: Action[]) => list.filter((a) => a.side === side)
   const keep = (list: Action[]) => {
-    const ids = new Set(list.map((a) => a.id))
+    const ids = new Set(own(list).map((a) => a.id))
     update((m) => ({ ...m, actions: m.actions.map((a) => (ids.has(a.id) ? { ...a, clip: true } : a)) }))
   }
-  const clipCount = match.actions.filter((a) => a.clip).length
-  const toKeep = playlist?.actions.filter((a) => !match.actions.find((x) => x.id === a.id)?.clip) ?? []
+  const clipCount = match.actions.filter((a) => a.clip && a.side === side).length
+  const toKeep = own(playlist?.actions ?? []).filter((a) => !match.actions.find((x) => x.id === a.id)?.clip) ?? []
   const tabs = [
     ['entry', t('Recording')],
-    ['stats', t('My team')],
-    ['opponent', t('Opponent')],
+    ['stats', t('Statistics')],
     ['clips', `${t('Clips')}${clipCount ? ` (${clipCount})` : ''}`],
   ] as const
 
@@ -290,10 +310,14 @@ export function MatchPage({ id }: { id: string }) {
       <header className="match-bar">
         <a href="#/" aria-label={t('Back to the matches')}><Logo /></a>
         <h1>{match.team} – {match.opponent}</h1>
-        <div className="scores">
-          {sets.map((s) => <span key={s.set}><small>{t('Set {n}', { n: s.set })}</small><b>{s.us}–{s.them}</b></span>)}
+        {/* Keeps the focus off the buttons: Space goes on playing the video. */}
+        <div className="tabs sides" onMouseDown={(e) => e.preventDefault()} role="group" aria-label={t('Team analysed')}>
+          {(['us', 'them'] as const).map((s) => <button key={s} aria-pressed={side === s} title={s === 'us' ? match.team : match.opponent} onClick={() => (location.hash = `#/match/${id}/${s}`)}>{s === 'us' ? t('My team') : t('Opponent')}</button>)}
         </div>
-        <nav>
+        <div className="scores">
+          {tab === 'entry' && all.filter(scoreText).map((s) => <span key={s.set}><small>{t('Set {n}', { n: s.set })}</small><b>{scoreText(s)}</b></span>)}
+        </div>
+        <nav onMouseDown={(e) => e.preventDefault()}>
           {tabs.map(([x, label]) => <button key={x} aria-pressed={tab === x} onClick={() => setTab(x)}>{label}</button>)}
         </nav>
         <span className={`save-state ${state}`} role="status">{state === 'saved' && folder.state !== 'open' ? t('Saved in this browser') : t(STATES[state])}</span>
@@ -358,37 +382,41 @@ export function MatchPage({ id }: { id: string }) {
               <div className="playlist-controls">
                 {toKeep.length > 0
                   ? <button onClick={() => keep(playlist.actions)}>{t('Add to the clips')}</button>
-                  : <span className="muted">{t('In the clips')}</span>}
+                  : own(playlist.actions).length > 0 && <span className="muted">{t('In the clips')}</span>}
                 <button className="quiet" onClick={stopPlaylist}>{t('Close')}</button>
               </div>
             </div>
           )}
           {tab === 'entry' && (
-            <EntryPanel match={match} video={video} active={!!url && !editing && !dialog} videoId={current?.id ?? ''} courtSlot={courtSlot}
-              expectedSet={now.set} onCourt={now.onCourt} formation={now.formation} onLineup={() => setDialog('lineup')} onRecord={record} onUndo={undo} onStart={stopPlaylist} />
+            <EntryPanel key={side} side={side} match={match} video={video} active={!!url && !editing && !dialog} videoId={current?.id ?? ''} courtSlot={courtSlot}
+              set={now.set} onSet={setChosenSet} onScore={(withScore) => update((m) => ({ ...m, withScore }))} onCourt={now.onCourt} formation={now.formation} onLineup={() => setDialog('lineup')} onRecord={record} onUndo={undo} onStart={stopPlaylist} />
           )}
         </section>
         <section className="data-column">
           {tab === 'entry' && <div ref={setCourtSlot} />}
-          {tab === 'entry' && <ActionList match={match} video={video} videoIndex={vi} update={update} latest={latest} goTo={(a) => {
+          {tab === 'entry' && <ActionList key={side} side={side} match={match} video={video} videoIndex={vi} update={update} latest={latest} goTo={(a) => {
             setPlaylist(null)
             seek(a)
           }} />}
-          {tab === 'stats' && <Statistics players={match.players} actions={match.actions} sets={sets} rallies={points} side="us" onPlay={play} />}
-          {tab === 'opponent' && <OpponentAnalysis players={match.opponentPlayers} actions={match.actions} sets={sets} rallies={points} onPlay={play} />}
-          {tab === 'clips' && <Clips match={match} fileOf={(a) => files[match.videos[a.video ?? 0]?.id]} update={update} save={save} onPlay={play} />}
+          {tab === 'stats' && side === 'us' && <Statistics players={match.players} actions={match.actions} sets={sets} rallies={points} side="us" onPlay={play} />}
+          {tab === 'stats' && side === 'them' && <OpponentAnalysis players={match.opponentPlayers} actions={match.actions} sets={sets} rallies={points} onPlay={play} />}
+          {tab === 'clips' && <Clips key={side} side={side} match={match} fileOf={(a) => files[match.videos[a.video ?? 0]?.id]} update={update} save={save} onPlay={play} />}
         </section>
       </div>
       {dialog === 'videos' && <VideoManager match={match} update={update} onClose={() => setDialog(null)} />}
-      {dialog === 'lineup' && <LineupDialog match={match} set={now.set} onClose={() => setDialog(null)} onSubmit={(l, start) => {
+      {dialog === 'lineup' && <LineupDialog side={side} match={match} set={now.set} onClose={() => setDialog(null)} onSubmit={(lineup, start) => {
         update((m) => {
           const { [now.set]: _, ...others } = m.rotations ?? {}
-          return { ...m, lineups: { ...m.lineups, [now.set]: l }, rotations: start ? { ...others, [now.set]: start } : others }
+          return {
+            ...m,
+            ...(lineup && { lineups: { ...m.lineups, [now.set]: lineup } }),
+            ...(start !== undefined && { rotations: start ? { ...others, [now.set]: start } : others }),
+          }
         })
         setDialog(null)
       }} />}
-      {editing && <MatchForm title={t('Edit the match')} match={match} onClose={() => setEditing(false)} onSubmit={({ team, opponent, date, players, lineups, rotations, settings }) => {
-        update((x) => ({ ...x, team, opponent, date, players, lineups, rotations, settings }))
+      {editing && <MatchForm title={t('Edit the match')} match={match} onClose={() => setEditing(false)} onSubmit={({ team, opponent, date, players, lineups, rotations, results, settings }) => {
+        update((x) => ({ ...x, team, opponent, date, players, lineups, rotations, results, settings }))
         setEditing(false)
       }} />}
     </main>

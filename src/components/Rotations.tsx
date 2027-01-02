@@ -39,8 +39,8 @@ export function Rotations({ side, rallies, onPlay }: { side: Side; rallies: Rall
     return (
       <p className="empty">
         {side === 'us'
-          ? t('No rotation to show. In Recording, open the lineup of the set and place the six players: the rotations then follow from the points, even for a match already recorded.')
-          : t('No rotation to show. In Recording, open the lineup of the set and give the position of the opposing setter: the rotations then follow from the points, even for a match already recorded.')}
+          ? t('The rotations follow from the points. In Recording, tick “Keep the score by hand”, then open the lineup of the set and place the six players.')
+          : t('The rotations follow from the points. In Recording, tick “Keep the score by hand”, then open “Their rotation” and give the position of the opposing setter.')}
       </p>
     )
   return (

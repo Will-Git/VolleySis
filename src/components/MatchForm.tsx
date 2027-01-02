@@ -19,9 +19,16 @@ export function MatchForm({ title, match, templates = [], onSubmit, onClose }: {
   const dialog = useRef<HTMLDialogElement>(null)
   const [m, setM] = useState(match)
   const [rows, setRows] = useState(() => toRows(match.players))
+  const [results, setResults] = useState<Record<string, string[]>>(() => Object.fromEntries(Object.entries(match.results ?? {}).map(([s, l]) => [s, l.map(String)])))
   const [imported, setImported] = useState<{ team: string; players: Player[] }[]>([])
   const [error, setError] = useState('')
   useEffect(() => dialog.current!.showModal(), [])
+
+  const sets = Array.from({ length: m.settings.maxSets || 0 }, (_, i) => i + 1)
+  const result = (set: number, i: number, team: string) => (
+    <input type="number" min={0} max={99} aria-label={t('Set {n}, {team}', { n: set, team })} value={results[set]?.[i] ?? ''}
+      onChange={(e) => setResults({ ...results, [set]: (results[set] ?? ['', '']).with(i, e.target.value) })} />
+  )
 
   const used = new Set(match.actions.flatMap((a) => [a.playerId, a.outId]))
   const change = (id: string, p: Partial<Row>) => setRows((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)))
@@ -64,6 +71,7 @@ export function MatchForm({ title, match, templates = [], onSubmit, onClose }: {
     const numbers = filled.map((l) => Number(l.number))
     const duplicate = numbers.find((n, i) => numbers.indexOf(n) !== i)
     if (duplicate !== undefined) return setError(t('Number {number} is used twice.', { number: duplicate }))
+    if (Object.values(results).some(([us, them]) => !us !== !them)) return setError(t('Give both scores of a set, or neither.'))
     const kept = new Set(filled.map((l) => l.id))
     const lineups = m.lineups && Object.fromEntries(Object.entries(m.lineups).map(([s, l]) => [s, l.filter((p) => kept.has(p))]))
     // A six missing a player can no longer be followed.
@@ -72,6 +80,7 @@ export function MatchForm({ title, match, templates = [], onSubmit, onClose }: {
       ...m,
       ...(lineups && { lineups }),
       ...(rotations && { rotations }),
+      results: Object.fromEntries(Object.entries(results).flatMap(([s, [us, them]]) => (us && them ? [[s, [Number(us), Number(them)]]] : []))),
       team: m.team.trim(),
       opponent: m.opponent.trim(),
       players: filled.map((l) => ({ ...l, name: l.name.trim(), number: Number(l.number) })),
@@ -113,6 +122,12 @@ export function MatchForm({ title, match, templates = [], onSubmit, onClose }: {
           ))}
           <button type="button" onClick={() => setRows((l) => [...l, emptyRow()])}>{t('Add a player')}</button>
         </div>
+        <details>
+          <summary>{t('Set scores (optional)')}</summary>
+          <div className="set-scores">
+            {sets.map((s) => <div key={s}><span>{t('Set {n}', { n: s })}</span>{result(s, 0, m.team || t('My team'))} – {result(s, 1, m.opponent || t('Opponent'))}</div>)}
+          </div>
+        </details>
         <details>
           <summary>{t('Match format and clip length')}</summary>
           <div className="fields">

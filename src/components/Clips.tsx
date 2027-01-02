@@ -3,7 +3,7 @@ import { t, tn } from '../i18n/index.ts'
 import { cut } from '../lib/cutter.ts'
 import { download } from '../lib/download.ts'
 import { caption, clipFileName, clock, describe, fileSize } from '../lib/format.ts'
-import { chrono, clipRange, isClipSaved, type Action, type Match } from '../lib/model.ts'
+import { chrono, clipRange, isClipSaved, type Action, type Match, type Side } from '../lib/model.ts'
 import { clipFiles, library } from '../lib/storage.ts'
 import { useFolder } from './Folder.tsx'
 import type { Play } from './Statistics.tsx'
@@ -11,7 +11,9 @@ import type { Play } from './Statistics.tsx'
 /** Runs a long, cancellable job showing its progress. The job returns the text shown at the end. */
 type RunJob = (f: (signal: AbortSignal, advance: (text: string, fraction: number) => void) => Promise<string>) => Promise<void>
 
-export function Clips({ match, fileOf, update, save, onPlay }: {
+export function Clips({ side, match, fileOf, update, save, onPlay }: {
+  /** Team analysed: each one has its own clips. */
+  side: Side
   match: Match
   /** Open video on which an action was recorded. */
   fileOf: (a: Action) => File | undefined
@@ -23,7 +25,7 @@ export function Clips({ match, fileOf, update, save, onPlay }: {
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const abort = useRef<AbortController>(null)
-  const clips = chrono(match.actions.filter((a) => a.clip))
+  const clips = chrono(match.actions.filter((a) => a.clip && a.side === side))
   const folder = useFolder()
   const withFolder = folder.state !== 'unsupported'
   const isSaved = (a: Action) => folder.state === 'open' && isClipSaved(a, match)
@@ -92,7 +94,7 @@ export function Clips({ match, fileOf, update, save, onPlay }: {
 
   const montage = () => run(async (signal, advance) => {
     const b = await cut(await Promise.all(clips.map(passage)), { signal, onProgress: (x) => advance(t('Joining the clips'), x) })
-    download(b, `${match.date}_${match.team}_${match.opponent}_${t('clips')}.mp4`)
+    download(b, `${match.date}_${match.team}_${match.opponent}_${t('clips')}_${side === 'us' ? match.team : match.opponent}.mp4`)
     return t('The montage is ready ({size}).', { size: fileSize(b.size) })
   })
   const separate = () => run(async (signal, advance) => {

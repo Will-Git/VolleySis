@@ -85,8 +85,8 @@ function typeIncoming(d: Draft, key: string, digit: string | undefined, t: numbe
   return { kind: 'draft', draft: { ...d, incoming: typed } }
 }
 
-/** Interprets a key. Returns null when it does not concern the entry. Players on the bench can only come in through a substitution. */
-export function pressKey(d: Draft, k: Keystroke, t: number, players: Player[], side: Side, bench: Player[] = []): Effect | null {
+/** Interprets a key. Returns null when it does not concern the entry. Points can only be added when the score is followed. Players on the bench can only come in through a substitution. */
+export function pressKey(d: Draft, k: Keystroke, t: number, players: Player[], side: Side, bench: Player[] = [], withScore = true): Effect | null {
   const key = k.key.toLowerCase()
   const digit = digitOf(k.code)
 
@@ -113,7 +113,7 @@ export function pressKey(d: Draft, k: Keystroke, t: number, players: Player[], s
   const skill = SKILLS.find((s) => s.key === key)
   if (skill) return chooseSkill(d, skill.id, t, players, side)
   if (key === 'c' && side === 'us') return startSubstitution(d, t, players)
-  const event = EVENTS.find((e) => e.key === key)
+  const event = withScore && EVENTS.find((e) => e.key === key)
   if (event) return { kind: 'action', t: d.t ?? t, action: { type: event.id } }
   return null
 }

@@ -1,7 +1,7 @@
 // Data model.
 
 export type Skill = 'serve' | 'reception' | 'setting' | 'attack' | 'block' | 'dig'
-/** Points without an identified player: opponent error (for us) or opponent point (against us). */
+/** Points counted by hand: one for us, or one for the opponent. */
 export type MatchEvent = 'opponent_error' | 'opponent_point'
 /** One player comes in (`playerId`), another goes out (`outId`). Counts neither in the score nor in the statistics. */
 export type Substitution = 'substitution'
@@ -40,7 +40,7 @@ export interface Action {
   zone?: number
   /** Player going out, for a substitution. */
   outId?: string
-  /** Overrides who gets the point. */
+  /** Side winning the rally with this action. Only set by hand, or on matches recorded when points followed from the results. */
   forcedPoint?: Side | 'none'
   /** Kept as a clip. */
   clip?: boolean
@@ -92,6 +92,10 @@ export interface Match {
   opponentPlayers: Player[]
   actions: Action[]
   settings: Settings
+  /** The points are counted by hand. Otherwise there is no running score, and no rotation. */
+  withScore: boolean
+  /** Final scores typed by hand, by set. They replace the counted ones. */
+  results?: Record<string, [us: number, them: number]>
   /** One video for the whole match, or several, in set order. */
   videos: Video[]
   /** Players starting each set. A set without a lineup reuses the previous one. */
@@ -104,7 +108,8 @@ export interface Match {
 
 export type MatchSummary = Pick<Match, 'id' | 'date' | 'team' | 'opponent' | 'updatedAt'> & {
   sets: FinalScore[]
-  actionCount: number
+  /** Actions of each analysis. */
+  actionCount: Record<Side, number>
 }
 
 export interface Score {
@@ -134,7 +139,6 @@ export const POSITIONS: { id: string; label: string; plural: string }[] = [
 export interface ResultDef {
   code: Result
   label: string
-  point: Side | null
 }
 
 export interface SkillDef {
@@ -144,21 +148,20 @@ export interface SkillDef {
   results: ResultDef[]
 }
 
-const r = (code: Result, label: string, point: Side | null = null): ResultDef => ({ code, label, point })
+const r = (code: Result, label: string): ResultDef => ({ code, label })
 
-// The point goes to the side playing the ball: read "us" as "the team doing the action".
 export const SKILLS: SkillDef[] = [
   {
     id: 'serve',
     label: 'Serve',
     key: 's',
-    results: [r('-', 'Direct error', 'them'), r('0', 'Easy'), r('+', 'Puts in trouble'), r('++', 'Ace', 'us')],
+    results: [r('-', 'Direct error'), r('0', 'Easy'), r('+', 'Puts in trouble'), r('++', 'Ace')],
   },
   {
     id: 'reception',
     label: 'Reception',
     key: 'r',
-    results: [r('-', 'Lost point', 'them'), r('0', 'Free ball'), r('+', 'Good'), r('++', 'Perfect')],
+    results: [r('-', 'Lost point'), r('0', 'Free ball'), r('+', 'Good'), r('++', 'Perfect')],
   },
   {
     id: 'setting',
@@ -170,19 +173,19 @@ export const SKILLS: SkillDef[] = [
     id: 'attack',
     label: 'Attack',
     key: 'a',
-    results: [r('-', 'Direct error', 'them'), r('0', 'Free ball'), r('+', 'Puts in trouble'), r('++', 'Kill', 'us')],
+    results: [r('-', 'Direct error'), r('0', 'Free ball'), r('+', 'Puts in trouble'), r('++', 'Kill')],
   },
   {
     id: 'block',
     label: 'Block',
     key: 'b',
-    results: [r('X', 'Late'), r('-', 'Out of position'), r('+', 'Touch'), r('++', 'Kill block', 'us')],
+    results: [r('X', 'Late'), r('-', 'Out of position'), r('+', 'Touch'), r('++', 'Kill block')],
   },
   {
     id: 'dig',
     label: 'Dig',
     key: 'd',
-    results: [r('-', 'Missed', 'them'), r('0', 'Free ball'), r('+', 'Kept in play')],
+    results: [r('-', 'Missed'), r('0', 'Free ball'), r('+', 'Kept in play')],
   },
 ]
 
@@ -206,22 +209,21 @@ export const styleLabel = (id: string) =>
 export const hasPath = (type: Action['type']) => type === 'serve' || type === 'attack'
 
 export const EVENTS: { id: MatchEvent; label: string; key: string; point: Side }[] = [
-  { id: 'opponent_error', label: 'Opponent error', key: 'f', point: 'us' },
-  { id: 'opponent_point', label: 'Opponent point', key: 'v', point: 'them' },
+  { id: 'opponent_error', label: 'Point for us', key: 'f', point: 'us' },
+  { id: 'opponent_point', label: 'Point for them', key: 'v', point: 'them' },
 ]
 
 export const skillDef = (type: Action['type']) => SKILLS.find((s) => s.id === type)
 export const resultDef = (a: Pick<Action, 'type' | 'result'>) =>
   skillDef(a.type)?.results.find((x) => x.code === a.result)
 
-const other = { us: 'them', them: 'us' } as const
+/** A point counted by hand, without a player. */
+export const isPoint = (a: Action) => EVENTS.some((e) => e.id === a.type)
 
+/** Side getting a point. A result never gives one by itself: each team is analysed on its own, so nothing tells the whole score. */
 export function pointOf(a: Action): Side | null {
   if (a.forcedPoint) return a.forcedPoint === 'none' ? null : a.forcedPoint
-  const event = EVENTS.find((e) => e.id === a.type)
-  if (event) return event.point
-  const p = resultDef(a)?.point ?? null
-  return p && a.side === 'them' ? other[p] : p
+  return EVENTS.find((e) => e.id === a.type)?.point ?? null
 }
 
 export type Moment = Pick<Action, 't' | 'video'>
@@ -230,56 +232,44 @@ export const compare = (a: Moment, b: Moment) => videoIndex(a) - videoIndex(b) |
 /** Match order: video after video, then time in the video. */
 export const chrono = (actions: Action[]) => [...actions].sort(compare)
 
-/** Two actions giving a point within this many seconds describe the same rally. */
-export const SAME_RALLY = 8
-
-/**
- * Point brought by each action, without counting a rally twice: a winning opponent attack and our missed dig
- * are one point. A serve always opens a new rally.
- */
-export function countedPoints(actions: Action[]): Map<string, Side> {
-  const points = new Map<string, Side>()
-  let last: Action | null = null
-  for (const a of chrono(actions)) {
-    if (a.type === 'serve') last = null
+/** Points by action id. None when the score is not followed. */
+export const countedPoints = (m: Pick<Match, 'actions' | 'withScore'>): Map<string, Side> =>
+  new Map(m.withScore ? m.actions.flatMap((a) => {
     const p = pointOf(a)
-    if (!p || (last && videoIndex(last) === videoIndex(a) && a.t - last.t <= SAME_RALLY)) continue
-    points.set(a.id, p)
-    last = a
-  }
-  return points
-}
+    return p ? [[a.id, p] as const] : []
+  }) : [])
 
-export function scores(actions: Action[]): Score[] {
-  const points = countedPoints(actions)
+/** Every set played, with its typed or counted score: 0–0 when nothing is known. */
+export function scores(m: Pick<Match, 'actions' | 'withScore' | 'results'>): Score[] {
+  const points = countedPoints(m)
   const bySet = new Map<number, Score>()
-  for (const a of actions) {
+  for (const a of m.actions) {
     const s = bySet.get(a.set) ?? { set: a.set, us: 0, them: 0 }
     const p = points.get(a.id)
     if (p) s[p]++
     bySet.set(a.set, s)
   }
+  for (const [set, [us, them]] of Object.entries(m.results ?? {})) bySet.set(Number(set), { set: Number(set), us, them })
   return [...bySet.values()].sort((a, b) => a.set - b.set)
 }
+/** "25–21", or nothing when the score is not known. */
+export const scoreText = (s: Score) => (s.us || s.them ? `${s.us}–${s.them}` : '')
 
 export function isSetOver(s: Score, settings: Settings): boolean {
   const target = s.set === settings.maxSets ? settings.lastSetPoints : settings.setPoints
   return Math.max(s.us, s.them) >= target && Math.abs(s.us - s.them) >= 2
 }
 
-/** Set an action recorded at this moment belongs to. */
-export function setAt(moment: Moment, { actions, settings, videos }: Pick<Match, 'actions' | 'settings' | 'videos'>): number {
-  const before = chrono(actions).filter((a) => compare(a, moment) <= 0)
-  const last = before.at(-1)
-  const here = videos[videoIndex(moment)]?.set ?? 1
-  // A new video starts at the set assigned to it.
-  if (!last || videoIndex(last) !== videoIndex(moment))
-    return chrono(actions).find((a) => videoIndex(a) === videoIndex(moment))?.set ?? here
-  const score = scores(before).find((s) => s.set === last.set)!
-  if (!isSetOver(score, settings)) return last.set
-  // The next set has its own video: this one never moves on to it.
-  const next = videos[videoIndex(moment) + 1]?.set ?? Infinity
-  return last.set + 1 >= next ? last.set : Math.min(last.set + 1, settings.maxSets)
+/**
+ * Set an action recorded at this moment belongs to: the one of the closest action on the video, of either team, since the
+ * longest pause is the one between two sets. Moving on to the next set is a choice, made while recording the first team.
+ */
+export function setAt(moment: Moment, { actions, videos }: Pick<Match, 'actions' | 'videos'>): number {
+  const here = chrono(actions).filter((a) => videoIndex(a) === videoIndex(moment))
+  const before = here.findLast((a) => a.t <= moment.t)
+  const after = here.find((a) => a.t > moment.t)
+  const closest = before && after ? (after.t - moment.t < moment.t - before.t ? after : before) : (before ?? after)
+  return closest?.set ?? videos[videoIndex(moment)]?.set ?? 1
 }
 
 /** Sorts the videos by set, and keeps every action on its own video. */
@@ -359,7 +349,7 @@ export function isClipSaved(a: Action, m: Pick<Match, 'clipFiles' | 'settings'>)
 }
 
 export const finalScores = (m: Match): FinalScore[] =>
-  scores(m.actions).map((s) => ({ ...s, finished: isSetOver(s, m.settings) }))
+  scores(m).map((s) => ({ ...s, finished: isSetOver(s, m.settings) || (!!m.results?.[s.set] && s.us !== s.them) }))
 
 /** Sets won by each side, such as "3–1". Empty until a set is over. */
 export function setsWon(sets: FinalScore[]): string {
@@ -377,7 +367,10 @@ export const summarize = (m: Match): MatchSummary => ({
   opponent: m.opponent,
   updatedAt: m.updatedAt,
   sets: finalScores(m),
-  actionCount: m.actions.length,
+  actionCount: {
+    us: m.actions.filter((a) => a.side === 'us' && skillDef(a.type)).length,
+    them: m.actions.filter((a) => a.side === 'them' && skillDef(a.type)).length,
+  },
 })
 
 export const INVALID_MATCH = 'This file is not a valid VolleySis match.'
@@ -407,6 +400,12 @@ export function validateMatch(x: unknown): Match {
     !isNumber(s.after, 0, 60)
   )
     reject('settings')
+  if (typeof x.withScore !== 'boolean') reject('score')
+  if (x.results !== undefined) {
+    if (!isObject(x.results)) return reject('results')
+    for (const [set, l] of Object.entries(x.results))
+      if (!/^[1-9]$/.test(set) || !Array.isArray(l) || l.length !== 2 || !l.every((n) => Number.isInteger(n) && isNumber(n, 0, 99))) reject('result')
+  }
   if (!Array.isArray(x.videos) || x.videos.length > 20) return reject('videos')
   for (const v of x.videos)
     if (!isObject(v) || !isId(v.id) || !isText(v.name, 500) || !isNumber(v.size, 0, 1e15) || !isNumber(v.set, 1, 9)) reject('video')

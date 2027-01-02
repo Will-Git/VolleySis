@@ -2,9 +2,11 @@
 // The format is not published: this follows the files and the readers of the openvolley project (https://openvolley.org).
 
 import { LENGTH, NET, WIDTH } from './court.ts'
-import { SAME_RALLY, finalScores, isSetOver, type Action, type Match, type Player, type Point, type Side } from './model.ts'
+import { finalScores, type Action, type Match, type Player, type Point, type Side } from './model.ts'
 import { followSet, setterOf, type Formation, type Step } from './rotation.ts'
 
+/** Actions within this many seconds of the point still describe the same rally. */
+const SAME_RALLY = 8
 const other = { us: 'them', them: 'us' } as const
 /** Our team is written as the home team, wherever the match was played. */
 const TEAM: Record<Side, string> = { us: '*', them: 'a' }
@@ -99,7 +101,7 @@ export function toDataVolley(m: Match): string {
   const place = (key: string, set: number, where: string) => places.set(key, { [set]: where, ...places.get(key) })
   const partials: string[] = []
 
-  for (const { set, finished } of sets) {
+  for (const { set, finished, ...final } of sets) {
     const start = m.rotations?.[set]
     const steps = followSet(m, set)
     const opponents = theirSix(steps, start?.them, numberOf)
@@ -138,24 +140,31 @@ export function toDataVolley(m: Match): string {
     let setterNow = setter ?? null
     let served = false
     /** Rally already won: the last actions of the losing side, recorded just after, still come before the point. */
-    let over: (Step & { explained: boolean; end: Action }) | null = null
+    let over: (Step & { end: Action }) | null = null
+    /** Side winning the rally, according to the actions themselves. */
+    let proof: Side | null = null
+    let previous: Action | null = null
     const close = () => {
       if (!over) return
-      const { end: a, during, after, explained } = over
+      const { end: a, during, after } = over
       const point = over.point!
       const loser = other[point]
       // Nothing tells how the point was won: DataVolley marks it with this pair.
-      if (!explained) for (const side of [point, loser]) write(`${TEAM[side]}$$&H${side === point ? '#' : '='}`, during, a, phaseOf(during, side))
+      if (proof !== point) for (const side of [point, loser]) write(`${TEAM[side]}$$&H${side === point ? '#' : '='}`, during, a, phaseOf(during, side))
       score[point]++
       if (reached.length < marks.length && Math.max(score.us, score.them) === marks[reached.length]) reached.push(`${score.us}-${score.them}`)
       write(`${TEAM[point]}p${two(score.us)}:${two(score.them)}`, after, a)
       if (during.serving === loser && after[point]) write(`${TEAM[point]}z${after[point]}`, after, a)
       over = null
+      proof = null
       served = false
     }
     for (const step of steps) {
       const { action: a, after, point } = step
       const sameRally = over && (over.action.video ?? 0) === (a.video ?? 0) && a.t - over.action.t <= SAME_RALLY
+      // Without the points, a pause is all that separates two rallies.
+      if (previous && ((previous.video ?? 0) !== (a.video ?? 0) || a.t - previous.t > SAME_RALLY)) served = false
+      previous = a
       if (!sameRally || a.type === 'serve' || a.type === 'substitution') close()
       const during = over?.during ?? step.during
       if (a.type === 'substitution') {
@@ -176,22 +185,27 @@ export function toDataVolley(m: Match): string {
         const path = a.from ? [cell(a.from, a.side), '-1-1', a.to ? cell(a.to, a.side) : '-1-1'] : undefined
         write(`${TEAM[a.side]}${numberOf(a.playerId)}${LETTERS[a.type]}${type}${grade(a)}${details(a)}`, during, a, point ? phaseOf(during, a.side) : '', path)
       }
-      if (point) over = { ...step, explained: false, end: a }
+      if (point) over = { ...step, end: a }
       if (over) over.end = a
       const result = LETTERS[a.type] && grade(a)
-      if (over && (result === '#' && a.type !== 'reception' ? over.point === a.side : result === '=' && over.point !== a.side)) over.explained = true
+      if (result === '#' && a.type !== 'reception') proof = a.side
+      if (result === '=') proof = other[a.side]
     }
     close()
-    if (finished) {
+    if (finished && steps.length) {
       const { action, after } = steps.at(-1)!
       lines.push([`**${set}set`, '', '', '', '', '', '', clock(action.t), set, after.us ?? 0, after.them ?? 0, ...Array(16).fill('')].join(';'))
     }
+    if (!steps.length) {
+      partials[set] = `True;;;;${final.us}-${final.them};;`
+      continue
+    }
     const played = steps.map((s) => s.action).filter((a) => (a.video ?? 0) === (steps[0].action.video ?? 0))
     const minutes = Math.max(1, Math.round((played.at(-1)!.t - played[0].t) / 60))
-    partials[set] = `True;${[0, 1, 2].map((i) => reached[i] ?? '').join(';')};${score.us}-${score.them};${minutes};`
+    partials[set] = `True;${[0, 1, 2].map((i) => reached[i] ?? '').join(';')};${final.us || final.them ? `${final.us}-${final.them}` : ''};${minutes};`
   }
 
-  const won = (side: Side) => sets.filter((s) => isSetOver(s, m.settings) && s[side] > s[other[side]]).length
+  const won = (side: Side) => sets.filter((s) => s.finished && s[side] > s[other[side]]).length
   const roster = (l: Player[], side: Side, from: number) =>
     l.map((p, i) => {
       const key = `${side === 'us' ? '' : 'a'}${two(p.number)}`

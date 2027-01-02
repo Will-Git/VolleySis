@@ -9,18 +9,21 @@ import { Dialog } from './Dialog.tsx'
 const POSITIONS_ON_COURT = [4, 3, 2, 5, 6, 1]
 const EMPTY: (string | null)[] = [null, null, null, null, null, null]
 
-/** Players of a set and, if wanted, the starting positions of both teams. */
-export function LineupDialog({ match, set, onSubmit, onClose }: {
+/** Who starts a set for the team analysed: our players and, when the score is followed, where each team starts. */
+export function LineupDialog({ side, match, set, onSubmit, onClose }: {
+  side: Side
   match: Match
   set: number
-  onSubmit: (lineup: string[], start: SetStart | null) => void
+  /** No lineup: unchanged. No start: unchanged, or removed when it is null. */
+  onSubmit: (lineup: string[] | null, start?: SetStart | null) => void
   onClose: () => void
 }) {
   const known = match.rotations?.[set]
+  const ours = side === 'us'
   // A new set starts from the previous one: turning it is quicker than placing everyone again.
   const previous = Array.from({ length: set - 1 }, (_, i) => match.rotations?.[set - 1 - i]).find(Boolean)
   const base = known ?? previous
-  const [follow, setFollow] = useState(() => !!base || !match.lineups?.[set])
+  const [follow, setFollow] = useState(() => match.withScore && (!ours || !!base?.us || !match.lineups?.[set]))
   const [six, setSix] = useState(() => (base?.us ?? EMPTY) as (string | null)[])
   /** On the court without a position: the libero, and everyone when rotations are not followed. */
   const [others, setOthers] = useState(() => (lineupFor(match, set) ?? []).filter((id) => !base?.us?.includes(id)))
@@ -49,26 +52,32 @@ export function LineupDialog({ match, set, onSubmit, onClose }: {
     setSix(EMPTY)
   }
   const submit = () => {
-    const start = { server, ...(complete && { us: placed, ...(setter && setter === chosenSetter && { setter }) }), ...(them && { them }) }
-    onSubmit(chosen.map((p) => p.id), follow && (complete || them) ? start : null)
+    // Each analysis only writes its own team.
+    if (!match.withScore) return onSubmit(chosen.map((p) => p.id))
+    const us = ours
+      ? follow && complete ? { us: placed, ...(setter && setter === chosenSetter && { setter }) } : {}
+      : { ...(known?.us && { us: known.us }), ...(known?.setter && { setter: known.setter }) }
+    const theirs = ours ? known?.them : them
+    const start: SetStart = { server, ...us, ...(theirs && { them: theirs }) }
+    onSubmit(ours ? chosen.map((p) => p.id) : null, start.us || start.them ? start : null)
   }
 
   return (
     <Dialog title={t('Who starts set {n}?', { n: set })} onClose={onClose} wide>
-      <p className="muted">
+      {ours && <p className="muted">
         {follow
           ? t('Click our six players from position 1 to position 6, then the libero. The others become substitutes.')
           : t('Choose the players on the court, libero included. The others become substitutes: they leave the entry list, and come in with a substitution. The next sets reuse this lineup until you change it.')}
-      </p>
-      <div className="jerseys">
+      </p>}
+      {ours && <div className="jerseys">
         {match.players.map((p) => (
           <button key={p.id} aria-pressed={six.includes(p.id) || others.includes(p.id)} onClick={() => choose(p)}><b>{p.number}</b><span>{p.name}</span></button>
         ))}
-      </div>
-      <label className="switch"><input type="checkbox" checked={follow} onChange={(e) => changeFollow(e.target.checked)} /> {t('Follow the rotations')}</label>
+      </div>}
+      {ours && match.withScore && <label className="switch"><input type="checkbox" checked={follow} onChange={(e) => changeFollow(e.target.checked)} /> {t('Follow the rotations')}</label>}
       {follow && (
         <div className="starting">
-          <section>
+          {ours ? <section>
             <h3>{match.team}</h3>
             <div className="positions">
               {POSITIONS_ON_COURT.map((n) => {
@@ -90,8 +99,7 @@ export function LineupDialog({ match, set, onSubmit, onClose }: {
                 </select></label>
               )}
             </div>
-          </section>
-          <section>
+          </section> : <section>
             <h3>{match.opponent}</h3>
             <div className="positions">
               {POSITIONS_ON_COURT.map((n) => (
@@ -101,7 +109,7 @@ export function LineupDialog({ match, set, onSubmit, onClose }: {
               ))}
             </div>
             <p className="muted">{t('Click the position of their setter.')}</p>
-          </section>
+          </section>}
           <div className="first-serve">
             <span>{t('First serve')}</span>
             <div className="tabs" role="group" aria-label={t('First serve')}>
@@ -111,8 +119,8 @@ export function LineupDialog({ match, set, onSubmit, onClose }: {
         </div>
       )}
       <div className="actions">
-        <button className="primary" disabled={!chosen.length} onClick={submit}>{t('Confirm')} ({chosen.length})</button>
-        {follow && placed.length > 0 && !complete && <span className="muted">{t('{n} of 6 placed: our rotations need all six.', { n: placed.length })}</span>}
+        <button className="primary" disabled={ours ? !chosen.length : !them && !known?.them} onClick={submit}>{t('Confirm')}{ours && ` (${chosen.length})`}</button>
+        {ours && follow && placed.length > 0 && !complete && <span className="muted">{t('{n} of 6 placed: our rotations need all six.', { n: placed.length })}</span>}
       </div>
     </Dialog>
   )

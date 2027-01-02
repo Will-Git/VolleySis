@@ -1,6 +1,7 @@
 // Matches live in the browser database, and in the folder chosen by the person as soon as it is open. Nothing else is contacted.
 import { folderHandle, idb } from './database.ts'
 import { MATCH_FILE, MatchFolder } from './folder.ts'
+import { upgradeMatch } from './legacy.ts'
 import { summarize, type Match } from './model.ts'
 
 export { videoFiles } from './database.ts'
@@ -31,10 +32,12 @@ function change(s: Partial<FolderStatus>) {
   for (const f of listeners) f()
 }
 
+const stored = async () => (await idb<unknown[]>('matches', 'readonly', (s) => s.getAll())).map(upgradeMatch)
+
 /** Brings the folder and the browser to the same matches: the most recent version of each one wins. */
 async function synchronize(f: MatchFolder) {
   const { matches: there, unreadable } = await f.readAll()
-  const here = new Map((await idb<Match[]>('matches', 'readonly', (s) => s.getAll())).map((m) => [m.id, m]))
+  const here = new Map((await stored()).map((m) => [m.id, m]))
   for (const m of there) {
     const mine = here.get(m.id)
     if (!mine || mine.updatedAt < m.updatedAt) await idb('matches', 'readwrite', (s) => s.put(m))
@@ -121,13 +124,13 @@ async function toFolder(m: Match) {
 export const matches = {
   list: async () => {
     await start
-    return (await idb<Match[]>('matches', 'readonly', (s) => s.getAll())).map(summarize)
+    return (await stored()).map(summarize)
   },
   read: async (id: string) => {
     await start
     const m = await idb<Match | undefined>('matches', 'readonly', (s) => s.get(id))
     if (!m) throw new Error('This match does not exist.')
-    return m
+    return upgradeMatch(m)
   },
   save: async (m: Match) => {
     const stored = await idb<Match | undefined>('matches', 'readonly', (s) => s.get(m.id))

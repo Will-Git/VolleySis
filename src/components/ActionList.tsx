@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { t } from '../i18n/index.ts'
 import { actor, clock, describe, playerName } from '../lib/format.ts'
-import { EVENTS, SKILLS, changeSet, chrono, countedPoints, skillDef, styleLabel, type Action, type Match, type Result } from '../lib/model.ts'
+import { EVENTS, SKILLS, changeSet, chrono, countedPoints, isPoint, pointOf, skillDef, styleLabel, type Action, type Match, type Result, type Side } from '../lib/model.ts'
 import { ResultBadge } from './ResultBadge.tsx'
 
-export function ActionList({ match, video, videoIndex, update, goTo, latest }: {
+export function ActionList({ side, match, video, videoIndex, update, goTo, latest }: {
+  /** Team analysed: the other one stays out of the list. */
+  side: Side
   match: Match
   video: RefObject<HTMLVideoElement | null>
   /** Index of the video on screen. */
@@ -17,14 +19,14 @@ export function ActionList({ match, video, videoIndex, update, goTo, latest }: {
   const list = useRef<HTMLOListElement>(null)
   const rows = useMemo(() => {
     const running: Record<number, { us: number; them: number }> = {}
-    const points = countedPoints(match.actions)
+    const points = countedPoints(match)
     return chrono(match.actions).map((a) => {
       const s = (running[a.set] ??= { us: 0, them: 0 })
       const p = points.get(a.id)
       if (p) s[p]++
       return { a, point: p, score: p ? `${s.us}–${s.them}` : '' }
-    })
-  }, [match.actions])
+    }).filter(({ a }) => (isPoint(a) ? match.withScore : a.side === side))
+  }, [match.actions, match.withScore, side])
 
   useEffect(() => {
     if (latest) list.current?.querySelector(`[data-id="${latest}"]`)?.scrollIntoView({ block: 'center' })
@@ -35,7 +37,7 @@ export function ActionList({ match, video, videoIndex, update, goTo, latest }: {
 
   return (
     <>
-      <h2>{t('Actions')} <span className="muted">{match.actions.length || ''}</span></h2>
+      <h2>{t('Actions')} <span className="muted">{rows.length || ''}</span></h2>
       {!rows.length && <p className="empty">{t('Recorded actions will appear here. Click an action to watch it again.')}</p>}
       <ol className="list" ref={list}>
         {rows.map(({ a, point, score }) => (
@@ -49,7 +51,7 @@ export function ActionList({ match, video, videoIndex, update, goTo, latest }: {
                 </span>
                 <span className={`score ${point ?? ''}`}>{score && <small>S{a.set}</small>} {score}</span>
               </button>
-              {a.type !== 'substitution' && <button className="star" aria-pressed={!!a.clip} aria-label={t('Keep as a clip')} title={t('Keep as a clip')} onClick={() => change(a.id, { clip: !a.clip })}>{a.clip ? '★' : '☆'}</button>}
+              {a.type !== 'substitution' && a.side === side && <button className="star" aria-pressed={!!a.clip} aria-label={t('Keep as a clip')} title={t('Keep as a clip')} onClick={() => change(a.id, { clip: !a.clip })}>{a.clip ? '★' : '☆'}</button>}
               <button className="quiet" aria-expanded={open === a.id} onClick={() => setOpen(open === a.id ? null : a.id)}>{t('Correct')}</button>
             </div>
             {open === a.id && (
@@ -103,7 +105,7 @@ function Correction({ a, match, change, moveToSet, retime, remove }: {
     <div className="correction">
       <label>{t('Action')}
         <select value={a.type} onChange={(e) => changeType(e.target.value as Action['type'])}>
-          {[...SKILLS, ...EVENTS].map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}
+          {[...SKILLS, ...(match.withScore || !skill ? EVENTS : [])].map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}
         </select>
       </label>
       {skill && <>
@@ -119,14 +121,13 @@ function Correction({ a, match, change, moveToSet, retime, remove }: {
           </select>
         </label>
       </>}
-      <label>{t('Point')}
-        <select value={a.forcedPoint ?? ''} onChange={(e) => change({ forcedPoint: (e.target.value || undefined) as Action['forcedPoint'] })}>
-          <option value="">{t('Automatic')}</option>
+      {match.withScore && skill && <label>{t('Point')}
+        <select value={pointOf(a) ?? 'none'} onChange={(e) => change({ forcedPoint: e.target.value as Action['forcedPoint'] })}>
+          <option value="none">{t('None')}</option>
           <option value="us">{t('For us')}</option>
           <option value="them">{t('For the opponent')}</option>
-          <option value="none">{t('None')}</option>
         </select>
-      </label>
+      </label>}
       <label>{t('Set, from here on')}
         <select value={a.set} onChange={(e) => moveToSet(Number(e.target.value))}>
           {Array.from({ length: Math.max(match.settings.maxSets, a.set) }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}

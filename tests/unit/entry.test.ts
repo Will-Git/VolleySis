@@ -22,7 +22,10 @@ it('records an action with three keys, at the time of the first one', () => {
   expect(type('12s-')).toMatchObject({ action: { type: 'serve', number: 12, result: '-' } })
   expect(type('1p2')).toMatchObject({ action: { type: 'setting', result: 'B+' } })
 })
-it('records a point without a player', () => expect(type('f')).toMatchObject({ action: { type: 'opponent_error' } }))
+it('records a point without a player, only when the score is followed', () => {
+  expect(type('f')).toMatchObject({ action: { type: 'opponent_error' } })
+  expect(pressKey(EMPTY_DRAFT, { key: 'f', code: 'KeyF' }, 1, players, 'us', [], false)).toBeNull()
+})
 it('corrects a mistyped number or skill', () => {
   expect(type('17a1')).toMatchObject({ action: { number: 7 } })
   expect(type('7sa1')).toMatchObject({ action: { type: 'attack' } })

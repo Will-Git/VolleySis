@@ -6,7 +6,7 @@ import { MatchForm } from '../components/MatchForm.tsx'
 import { t, tn } from '../i18n/index.ts'
 import { longDate } from '../lib/format.ts'
 import { upgradeMatch } from '../lib/legacy.ts'
-import { DEFAULT_SETTINGS, INVALID_MATCH, setsWon, validateMatch, type Match, type MatchSummary } from '../lib/model.ts'
+import { DEFAULT_SETTINGS, INVALID_MATCH, scoreText, setsWon, validateMatch, type Match, type MatchSummary } from '../lib/model.ts'
 import { isSample, sampleMatch } from '../lib/sample.ts'
 import { matches } from '../lib/storage.ts'
 
@@ -51,6 +51,7 @@ export function HomePage() {
       actions: [],
       settings: last?.settings ?? DEFAULT_SETTINGS,
       videos: [],
+      withScore: false,
     })
   }
   const importFile = async (f: File) => {
@@ -84,18 +85,19 @@ export function HomePage() {
       <ul className="matches">
         {list?.map((m) => (
           <li key={m.id}>
-            <a href={`#/match/${m.id}`}>
-              <span className="fixture">
-                <strong>{m.team} – {m.opponent}</strong>
-                <span className="muted">{longDate(m.date)}, {tn(m.actionCount, '{n} action', '{n} actions')}</span>
-              </span>
-              {m.sets.length > 0 && (
-                <span className="final-score">
-                  <b className="big-score">{setsWon(m.sets)}</b>
-                  <span className="muted">{m.sets.map((s) => `${s.us}-${s.them}`).join('  ')}</span>
-                </span>
-              )}
-            </a>
+            <div className="fixture">
+              <strong>{m.team} – {m.opponent}</strong>
+              <span className="muted">{longDate(m.date)}</span>
+              {m.sets.some(scoreText) && <span className="final-score">{setsWon(m.sets) && <b className="big-score">{setsWon(m.sets)}</b>}<span className="muted">{m.sets.map(scoreText).filter(Boolean).join('  ')}</span></span>}
+            </div>
+            <div className="analyses">
+              {(['us', 'them'] as const).map((side) => (
+                <a key={side} href={`#/match/${m.id}/${side}`}>
+                  <b>{side === 'us' ? t('My team') : t('Opponent')}</b>
+                  <span className="muted">{m.actionCount[side] ? tn(m.actionCount[side], '{n} action', '{n} actions') : t('To do')}</span>
+                </a>
+              ))}
+            </div>
           </li>
         ))}
       </ul>

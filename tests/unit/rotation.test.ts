@@ -17,7 +17,7 @@ function match(text: string, start?: Partial<SetStart>, set = 1): Match {
     return { ...a, type: x[0] === 's' ? 'serve' : 'reception', playerId: id(+x[1]), result: x[0] === 's' ? '0' : '+' }
   })
   return {
-    id: 'match-1', version: 0, updatedAt: '', date: '2026-01-10', team: 'A', opponent: 'B', opponentPlayers: [], actions, settings: DEFAULT_SETTINGS, videos: [],
+    id: 'match-1', version: 0, updatedAt: '', date: '2026-01-10', team: 'A', opponent: 'B', opponentPlayers: [], actions, settings: DEFAULT_SETTINGS, videos: [], withScore: true,
     players: NUMBERS.map((n) => ({ id: id(n), number: n, name: '', position: n === 1 ? 'setter' : '' })),
     ...(start && { rotations: { [set]: { server: 'us', us: NUMBERS.slice(0, 6).map(id), them: 1, ...start } } }),
   }
@@ -57,6 +57,11 @@ describe('rotations', () => {
     expect(validateMatch(m)).toBe(m)
     expect(formationAt(m, 1, { t: 100 })).toBe(null)
     expect(rallies(m).map((r) => r.formation.us)).toEqual([null, null])
+  })
+  it('are not shown when the score is not followed', () => {
+    const m = { ...match('us them', {}), withScore: false }
+    expect(formationAt(m, 1, { t: 100 })).toBe(null)
+    expect(rallies(m)).toEqual([])
   })
   it('are known before the first action', () => {
     expect(formationAt(match('us', {}), 1, { t: -1 })).toMatchObject({ us: 1, them: 1, serving: 'us' })

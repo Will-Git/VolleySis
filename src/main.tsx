@@ -10,13 +10,13 @@ import './style.css'
 const readRoute = () => location.hash.replace(/^#\/?/, '').split('/')
 
 function App() {
-  const [[page, id = ''], setRoute] = useState(readRoute)
+  const [[page, id = '', side], setRoute] = useState(readRoute)
   useEffect(() => {
     const f = () => setRoute(readRoute())
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
   }, [])
-  return page === 'match' && id ? <MatchPage key={id} id={id} /> : <HomePage />
+  return page === 'match' && id ? <MatchPage key={id} id={id} side={side === 'them' ? 'them' : 'us'} /> : <HomePage />
 }
 
 createRoot(document.getElementById('root')!).render(

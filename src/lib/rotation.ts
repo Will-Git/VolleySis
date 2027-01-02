@@ -45,7 +45,8 @@ const turn = (f: Formation, side: Side): Formation =>
     : { ...f, them: f.them && turnPosition(f.them) }
 
 function startOf(m: Match, set: number): Formation {
-  const start = m.rotations?.[set]
+  // Without the points, nothing tells when a team turns.
+  const start = m.withScore ? m.rotations?.[set] : undefined
   const setter = start && setterOf(m, start)
   return {
     serving: start?.server ?? null,
@@ -62,7 +63,7 @@ function startOf(m: Match, set: number): Formation {
 export function followSet(m: Match, set: number): Step[] {
   let f = startOf(m, set)
   const actions = chrono(m.actions.filter((a) => a.set === set))
-  const points = countedPoints(actions)
+  const points = countedPoints({ ...m, actions })
   let firstRally = true
   /** The server of the rally is known. */
   let seen = false
@@ -91,7 +92,7 @@ export function followSet(m: Match, set: number): Step[] {
 
 /** Formation at this moment of the set, or null when the starting positions are not known. */
 export function formationAt(m: Match, set: number, moment: Moment): Formation | null {
-  if (!m.rotations?.[set]) return null
+  if (!m.withScore || !m.rotations?.[set]) return null
   return followSet(m, set).findLast((s) => compare(s.action, moment) <= 0)?.after ?? startOf(m, set)
 }
 

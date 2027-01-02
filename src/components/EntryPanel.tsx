@@ -12,7 +12,9 @@ import { ResultBadge } from './ResultBadge.tsx'
 const keepFocus = (e: MouseEvent) => e.preventDefault()
 const PAUSE_KEY = 'volleysis.pause'
 
-export function EntryPanel({ match, video, active, videoId, courtSlot, expectedSet, onCourt, formation, onLineup, onRecord, onUndo, onStart }: {
+export function EntryPanel({ side, match, video, active, videoId, courtSlot, set, onSet, onScore, onCourt, formation, onLineup, onRecord, onUndo, onStart }: {
+  /** Team analysed. */
+  side: Side
   match: Match
   video: RefObject<HTMLVideoElement | null>
   active: boolean
@@ -21,24 +23,25 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
   /** Where to show the court: beside the video, to keep both in sight. */
   courtSlot: HTMLElement | null
   /** Set given to an action recorded at this moment of the video. */
-  expectedSet: number
+  set: number
+  onSet: (n: number) => void
+  /** Starts or stops counting the points. */
+  onScore: (x: boolean) => void
   /** Players on the court, when the lineup is known. */
   onCourt: string[] | null
   /** Rotations of both teams, when the starting positions are known. */
   formation: Formation | null
   onLineup: () => void
-  onRecord: (a: ActionEntry, t: number, side: Side, set: number | null) => void
+  onRecord: (a: ActionEntry, t: number) => void
   onUndo: () => void
   /** Called when an entry starts. */
   onStart: () => void
 }) {
-  const [side, setSide] = useState<Side>('us')
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
-  const [chosenSet, setChosenSet] = useState<number | null>(null)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   // 'non' was written by the first trial versions.
   const [pause, setPause] = useState(() => !['no', 'non'].includes(localStorage.getItem(PAUSE_KEY) ?? ''))
-  const [speed, setSpeed] = useState(1)
+  const [speed, setSpeed] = useState(() => video.current?.playbackRate ?? 1)
   const { rotation, rotate } = useRotation()
   const resume = useRef(false)
 
@@ -66,13 +69,12 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
     if (e.kind === 'error') return setMessage({ text: t(e.message, e.params), error: true })
     onStart()
     if (e.kind === 'action') {
-      onRecord(e.action, e.t, side, chosenSet)
-      setChosenSet(null)
+      onRecord(e.action, e.t)
       const a = e.action
       let what: string
       if (a.type === 'substitution') what = t('{incoming} comes in for {outgoing}', { incoming: a.incoming, outgoing: a.outgoing })
       else {
-        const number = 'number' in a ? `${side === 'them' ? `${t('Opp.')} ` : ''}${a.number ?? '?'}, ` : ''
+        const number = 'number' in a ? `${a.number ?? '?'}, ` : ''
         what = number + describe({ id: '', t: 0, set: 1, side, playerId: null, result: null, ...a }).toLowerCase()
       }
       setMessage({ text: t('Recorded at {time}: {what}', { time: clock(e.t), what }), error: false })
@@ -87,12 +89,7 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
       v.play().catch(() => {})
     }
     setDraft(next)
-  }, [video, onStart, onRecord, pause, side, chosenSet])
-
-  const changeSide = useCallback((s: Side) => {
-    setSide(s)
-    apply({ kind: 'draft', draft: EMPTY_DRAFT })
-  }, [apply])
+  }, [video, onStart, onRecord, pause, side])
 
   useEffect(() => {
     if (!active) return
@@ -120,18 +117,14 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
         v.currentTime += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 3)
         return
       }
-      if (e.key.toLowerCase() === 'e') {
-        take()
-        return changeSide(side === 'us' ? 'them' : 'us')
-      }
-      const effect = pressKey(draft, { key: e.key, code: e.code }, v.currentTime, players, side, bench)
+      const effect = pressKey(draft, { key: e.key, code: e.code }, v.currentTime, players, side, bench, match.withScore)
       if (!effect) return
       e.preventDefault()
       apply(effect)
     }
     addEventListener('keydown', onKey, true)
     return () => removeEventListener('keydown', onKey, true)
-  }, [active, draft, players, bench, side, apply, onUndo, changeSide, video])
+  }, [active, draft, players, bench, side, match.withScore, apply, onUndo, video])
 
   const skill = SKILLS.find((s) => s.id === draft.skill)
   const player = players.find((p) => String(p.number) === draft.number)
@@ -158,20 +151,18 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
     <div className="entry" onMouseDown={(e) => (e.target as HTMLElement).closest('button') && keepFocus(e)}>
       <fieldset disabled={!active}>
         <div className="bar">
-          <div className="tabs" role="group" aria-label={t('Team to record')}>
-            <button aria-pressed={side === 'us'} onClick={() => changeSide('us')}>{match.team}</button>
-            <button aria-pressed={side === 'them'} onClick={() => changeSide('them')}>{match.opponent}</button>
-          </div>
-          <kbd>E</kbd>
-          <button className={onCourt && (formation || !Object.keys(match.rotations ?? {}).length) ? 'quiet' : 'primary'} onClick={onLineup}>{onCourt ? t('Lineup') : t('Choose the lineup')}</button>
+          <h2>{side === 'us' ? match.team : match.opponent}</h2>
+          {side === 'us'
+            ? <button className={onCourt && (!match.withScore || formation || !Object.keys(match.rotations ?? {}).length) ? 'quiet' : 'primary'} onClick={onLineup}>{onCourt ? t('Lineup') : t('Choose the lineup')}</button>
+            : match.withScore && <button className="quiet" onClick={onLineup}>{t('Their rotation')}</button>}
           {formation && <span className="formation" title={t('Position of the setters: our team, then the opponent. The dot shows who serves.')}>{(['us', 'them'] as const).map((s) => <span key={s} className={formation.serving === s ? 'serving' : ''}>{formation[s] ? `P${formation[s]}` : '–'}</span>)}</span>}
-          <label>{t('Set number')} <select value={chosenSet ?? ''} onChange={(e) => {
-            setChosenSet(e.target.value ? Number(e.target.value) : null)
+          <label>{t('Set number')} <select value={set} onChange={(e) => {
+            onSet(Number(e.target.value))
             e.target.blur()
           }}>
-            <option value="">{t('automatic ({n})', { n: expectedSet })}</option>
-            {Array.from({ length: match.settings.maxSets }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+            {Array.from({ length: Math.max(match.settings.maxSets, set) }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select></label>
+          <button disabled={set >= match.settings.maxSets} onClick={() => onSet(set + 1)}>{t('Next set')}</button>
         </div>
         <div className={`entry-body ${withZone ? 'with-court' : ''}`}>
           <div className="pads">
@@ -205,14 +196,14 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
                 {STYLES[skill.id]!.map((s) => <button key={s.id} aria-pressed={draft.style === s.id} onClick={() => change({ ...draft, style: draft.style === s.id ? undefined : s.id })}>{t(s.label)}</button>)}
               </div>
             )}
-            <div className={`pad ${skill ? 'results' : 'events'}`}>
+            {(skill || side === 'us' || match.withScore) && <div className={`pad ${skill ? 'results' : 'events'}`}>
               {skill ? skill.results.map((r, i) => (
                 <button key={r.code} onClick={() => apply(finish(draft, r.code, now()))}><ResultBadge code={r.code} /> {t(r.label)} <kbd>{i + 1}</kbd></button>
-              )) : <>{EVENTS.map((ev) => (
+              )) : <>{match.withScore && EVENTS.map((ev) => (
                 <button key={ev.id} onClick={() => apply({ kind: 'action', t: draft.t ?? now(), action: { type: ev.id } })}>{t(ev.label)} <kbd>{ev.key.toUpperCase()}</kbd></button>
               ))}
               {side === 'us' && <button aria-pressed={substituting} title={t('First choose the player going out')} onClick={() => apply(startSubstitution(draft, now(), players))}>{t('Substitution')} <kbd>C</kbd></button>}</>}
-            </div>
+            </div>}
             <p className="hint">{hint}{draft.t !== null && <span className="muted"> {t('At {time}, Esc to cancel.', { time: clock(draft.t) })}</span>}</p>
             <p className={`message ${message?.error ? 'alert' : 'muted'}`} role="status">
               {message?.text ?? (side === 'us' && !onCourt ? t('Choose the lineup to leave the substitutes out of this list.') : '')}
@@ -240,6 +231,10 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
             localStorage.setItem(PAUSE_KEY, e.target.checked ? 'yes' : 'no')
             e.target.blur()
           }} /> {t('Pause while recording an action')}</label>
+          <label title={t('Adds two buttons, F and V, to give a point to either team. The rotations follow from it.')}><input type="checkbox" checked={match.withScore} onChange={(e) => {
+            onScore(e.target.checked)
+            e.target.blur()
+          }} /> {t('Keep the score by hand')}</label>
           <label>{t('Speed')} <select value={speed} onChange={(e) => {
             const x = Number(e.target.value)
             setSpeed(x)
@@ -252,9 +247,9 @@ export function EntryPanel({ match, video, active, videoId, courtSlot, expectedS
               {[
                 [t('Space'), t('Play or pause')],
                 ['← →', t('Back or forward 3 s, 10 s with Shift')],
-                ['E', t('Switch teams')],
                 ['7 A 4', t('Number, skill, result')],
-                ['7 C 12', t('12 comes in for 7')],
+                ...(side === 'us' ? [['7 C 12', t('12 comes in for 7')]] : []),
+                ...(match.withScore ? [['F V', t('Point for us, point for them')]] : []),
                 [t('Esc'), t('Drop the entry')],
                 ['Ctrl + Z', t('Undo the last action')],
               ].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}

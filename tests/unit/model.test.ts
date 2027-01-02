@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { destination, zoneCentre, zoneOf } from '../../src/lib/court.ts'
-import { upgradeMatch } from '../../src/lib/legacy.ts'
-import { DEFAULT_SETTINGS, addVideos, changeSet, isClipSaved, isSetOver, placeVideo, playersOnCourt, pointOf, removeVideo, scores, setAt, setsWon, validateMatch, type Action } from '../../src/lib/model.ts'
+import { upgradeMatch, writePoints } from '../../src/lib/legacy.ts'
+import { DEFAULT_SETTINGS, addVideos, changeSet, finalScores, isClipSaved, isSetOver, placeVideo, playersOnCourt, pointOf, removeVideo, scoreText, scores, setAt, setsWon, summarize, validateMatch, type Action } from '../../src/lib/model.ts'
 import { sampleMatch } from '../../src/lib/sample.ts'
 import { indicator, statistics, efficiency } from '../../src/lib/stats.ts'
 
@@ -9,40 +9,54 @@ let n = 0
 /** One action every 20 seconds: as many different rallies. */
 const a = (x: Partial<Action> = {}): Action => ({ id: `act${n++}`, t: n * 20, set: 1, side: 'us', type: 'attack', playerId: 'j-07', result: '++', ...x })
 const points = (us: number, them: number) => [
-  ...Array.from({ length: us }, () => a()),
+  ...Array.from({ length: us }, () => a({ type: 'opponent_error', playerId: null, result: null })),
   ...Array.from({ length: them }, () => a({ type: 'opponent_point', playerId: null, result: null })),
 ]
 
 describe('points and sets', () => {
-  it('gives the point from the result and the team', () => {
-    expect(pointOf(a())).toBe('us')
-    expect(pointOf(a({ side: 'them' }))).toBe('them')
-    expect(pointOf(a({ side: 'them', type: 'serve', result: '-' }))).toBe('us')
-    expect(pointOf(a({ result: '+' }))).toBeNull()
-    expect(pointOf(a({ type: 'reception' }))).toBeNull()
-    expect(pointOf(a({ forcedPoint: 'none' }))).toBeNull()
-    expect(pointOf(a({ side: 'them', forcedPoint: 'us' }))).toBe('us')
+  it('only counts the points given by hand', () => {
+    expect(pointOf(a())).toBeNull()
+    expect(pointOf(a({ forcedPoint: 'us' }))).toBe('us')
+    expect(pointOf(a({ type: 'opponent_point' }))).toBe('them')
+    expect(pointOf(a({ type: 'opponent_point', forcedPoint: 'none' }))).toBeNull()
+    const actions = [a(), ...points(3, 1)]
+    expect(scores({ actions, withScore: true })).toEqual([{ set: 1, us: 3, them: 1 }])
+    expect(scores({ actions, withScore: false }).map(scoreText)).toEqual([''])
   })
-  it('counts one point when both teams are recorded', () => {
+  it('prefers the final scores typed by hand', () => {
+    const m = { ...sampleMatch('sample'), actions: [...points(3, 1), a({ set: 2 })], withScore: true, results: { 1: [25, 20], 3: [20, 25] } as Record<string, [number, number]> }
+    expect(finalScores(m).map((s) => [s.set, scoreText(s), s.finished])).toEqual([[1, '25–20', true], [2, '', false], [3, '20–25', true]])
+  })
+  it('keeps the score of the matches recorded when it was automatic', () => {
     const l = [
       a({ t: 10, side: 'them' }),
       a({ t: 11, type: 'dig', result: '-' }),
       a({ t: 14, type: 'serve', result: '++' }),
       a({ t: 15, side: 'them', type: 'reception', result: '-' }),
     ]
-    expect(scores(l)).toEqual([{ set: 1, us: 1, them: 1 }])
+    for (const x of l) x.playerId = x.side === 'us' ? sampleMatch('sample').players[0].id : null
+    const actions = writePoints(l)
+    expect(scores({ actions, withScore: true })).toEqual([{ set: 1, us: 1, them: 1 }])
+    const { withScore: _, ...old } = { ...sampleMatch('sample'), actions: l, rotations: undefined }
+    const converted = upgradeMatch(old)
+    expect(validateMatch(converted)).toMatchObject({ withScore: false, actions })
+    expect(upgradeMatch(converted)).toBe(converted)
+    expect(upgradeMatch(JSON.parse(JSON.stringify({ ...old, rotations: { 1: { server: 'us', them: 1 } } })))).toMatchObject({ withScore: true })
   })
   it('ends a set with a two-point lead, at 15 for the last one', () => {
     expect(isSetOver({ set: 1, us: 25, them: 24 }, DEFAULT_SETTINGS)).toBe(false)
     expect(isSetOver({ set: 1, us: 26, them: 24 }, DEFAULT_SETTINGS)).toBe(true)
     expect(isSetOver({ set: 5, us: 15, them: 13 }, DEFAULT_SETTINGS)).toBe(true)
   })
-  it('moves on to the next set by itself, even after going back', () => {
-    const s1 = points(25, 10)
-    const m = { actions: s1, settings: DEFAULT_SETTINGS, videos: [] }
-    const end = Math.max(...s1.map((x) => x.t))
-    expect(setAt({ t: end + 1 }, m)).toBe(2)
-    expect(setAt({ t: s1[5].t }, m)).toBe(1)
+  it('stays in the set until told otherwise, then finds the sets again for the other team', () => {
+    const s1 = points(25, 10).map((x, i) => ({ ...x, t: i * 20 }))
+    const m = { actions: s1, videos: [] }
+    expect(setAt({ t: 900 }, m)).toBe(1)
+    const both = { ...m, actions: [...s1, a({ t: 1000, set: 2 })] }
+    expect(setAt({ t: 690 }, both)).toBe(1)
+    // The first serve of set 2 comes before our first action.
+    expect(setAt({ t: 998 }, both)).toBe(2)
+    expect(setAt({ t: 1500 }, both)).toBe(2)
     expect(setAt({ t: 0 }, { ...m, actions: [] })).toBe(1)
   })
   it('only counts finished sets', () => {
@@ -70,11 +84,9 @@ describe('one video per set', () => {
   })
   it('counts and sorts the actions video after video', () => {
     const m = { ...addVideos(empty, [f('Set 1.mp4'), f('Set 2.mp4')]), actions: points(25, 10) }
-    // Set 1 is over, but its video does not run into set 2, which has its own.
     expect(setAt({ t: 1e5 }, m)).toBe(1)
     expect(setAt({ t: 3, video: 1 }, m)).toBe(2)
-    // The same time in two videos is not the same rally.
-    expect(scores([a({ t: 10 }), a({ t: 12, video: 1, set: 2 })]).map((s) => s.us)).toEqual([1, 1])
+    expect(scores({ withScore: true, actions: [a({ t: 10, forcedPoint: 'us' }), a({ t: 12, video: 1, set: 2, forcedPoint: 'us' })] }).map((s) => s.us)).toEqual([1, 1])
   })
   it('moves the actions along with the set of the video', () => {
     const m = { ...addVideos(empty, [f('a.mp4'), f('b.mp4')]), actions: [a({ video: 1, set: 2 })] }
@@ -94,7 +106,7 @@ it('follows the substitutions, and goes back to the lineup in the next set', () 
   expect(playersOnCourt(played, 1, { t: 60 })).toEqual([z, y])
   expect(playersOnCourt(played, 1, { t: 90 })).toEqual([x, y])
   expect(playersOnCourt(played, 2, { t: 90 })).toEqual([x, y])
-  expect(scores(played.actions)).toEqual([{ set: 1, us: 0, them: 0 }])
+  expect(scores(played)).toEqual([{ set: 1, us: 0, them: 0 }])
   expect(validateMatch(played)).toBeTruthy()
 })
 
@@ -136,7 +148,7 @@ describe('statistics', () => {
   it('has a valid and complete sample match', () => {
     const m = sampleMatch('sample')
     expect(validateMatch(structuredClone(m))).toBeTruthy()
-    expect(scores(m.actions).every((s) => isSetOver(s, m.settings))).toBe(true)
+    expect(scores(m).every((s) => isSetOver(s, m.settings))).toBe(true)
     for (const [side, roster] of [['us', m.players], ['them', m.opponentPlayers]] as const) {
       const { lines, total } = statistics(roster, m.actions, side)
       expect(total.skills.attack.length).toBeGreaterThan(20)
@@ -180,9 +192,10 @@ describe('clips and import', () => {
       settings: { setPoints: 25, lastSetPoints: 15, maxSets: 5, before: 4, after: 4 },
       videos: [{ id: 'vid1', name: 'a.mp4', size: 9, set: 1 }],
       lineups: { 1: ['j-07'] },
+      withScore: false,
       actions: [
         { id: 'act-1', t: 5, set: 1, side: 'us', type: 'setting', playerId: 'j-07', result: 'H+', zone: 4, clip: true },
-        { id: 'act-2', t: 9, set: 1, side: 'them', type: 'attack', playerId: 'a-08', result: '++', from: [8, 7], to: [2, 15], style: 'hard', forcedPoint: 'none' },
+        { id: 'act-2', t: 9, set: 1, side: 'them', type: 'attack', playerId: 'a-08', result: '++', from: [8, 7], to: [2, 15], style: 'hard' },
         { id: 'act-3', t: 20, video: 1, set: 1, side: 'us', type: 'substitution', playerId: 'j-12', outId: 'j-07', result: null },
         { id: 'act-4', t: 30, set: 1, side: 'us', type: 'opponent_error', playerId: null, result: null },
       ],
@@ -195,9 +208,13 @@ describe('clips and import', () => {
     // 4 s before and after were the defaults of the very first version.
     expect(older.settings).toMatchObject({ before: 3, after: 5 })
   })
+  it('counts the actions of each team, without the points', () => {
+    expect(summarize({ ...m, actions: [a(), a({ side: 'them', playerId: null }), ...points(2, 2)] }).actionCount).toEqual({ us: 1, them: 1 })
+  })
   it('refuses an inconsistent file', () => {
     expect(() => validateMatch({ ...m, id: '../x' })).toThrow()
     expect(() => validateMatch({ ...m, players: [] })).toThrow()
+    for (const results of [{ 1: [25] }, { 0: [25, 20] }, { 1: [25, -1] }]) expect(() => validateMatch({ ...m, results })).toThrow()
     expect(() => validateMatch({ ...m, actions: [a({ playerId: null, from: [1] as never })] })).toThrow()
     expect(() => validateMatch(null)).toThrow()
   })

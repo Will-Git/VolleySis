@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { t, tn } from '../i18n/index.ts'
 import { playerName } from '../lib/format.ts'
-import { POSITIONS, SKILLS, type Action, type Player, type Score, type Side, type Skill, type SkillDef } from '../lib/model.ts'
+import { POSITIONS, SKILLS, scoreText, type Action, type Player, type Score, type Side, type Skill, type SkillDef } from '../lib/model.ts'
 import type { Rally } from '../lib/rotation.ts'
 import { groupBy, indicator, statistics, withResult, type StatLine } from '../lib/stats.ts'
 import { Court } from './Court.tsx'
@@ -16,7 +16,7 @@ export function SetPicker({ sets, set, onPick }: { sets: Score[]; set: number; o
     <div className="tabs" role="group" aria-label={t('Choose a set')}>
       <button aria-pressed={set === 0} onClick={() => onPick(0)}>{t('Match')}</button>
       {sets.map((s) => (
-        <button key={s.set} aria-pressed={set === s.set} onClick={() => onPick(s.set)}>{t('Set {n}', { n: s.set })} <b>{s.us}–{s.them}</b></button>
+        <button key={s.set} aria-pressed={set === s.set} onClick={() => onPick(s.set)}>{t('Set {n}', { n: s.set })}{scoreText(s) && <> <b>{scoreText(s)}</b></>}</button>
       ))}
     </div>
   )

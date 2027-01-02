@@ -31,8 +31,8 @@ export const fr: Dictionary = {
   'B+': 'M+',
   'H-': 'P-',
   'H+': 'P+',
-  'Opponent error': 'Faute adverse',
-  'Opponent point': 'Point adverse',
+  'Point for us': 'Point pour nous',
+  'Point for them': 'Point pour elles',
   Substitution: 'Changement',
   Float: 'Flottant',
   'Jump float': 'Flottant sauté',
@@ -184,7 +184,6 @@ export const fr: Dictionary = {
   'Actions are recorded on this video': 'Des actions sont notées sur cette vidéo',
 
   // Recording
-  'Team to record': 'Équipe à noter',
   Lineup: 'Composition',
   'Choose the lineup': 'Choisir la composition',
   'Choose the lineup to leave the substitutes out of this list.': 'Choisis la composition pour retirer les remplaçantes de cette liste.',
@@ -219,13 +218,8 @@ export const fr: Dictionary = {
     '{n} point laissé de côté : les postes de départ de son set manquent.',
     '{n} points laissés de côté : les postes de départ de leur set manquent.',
   ],
-  'No rotation to show. In Recording, open the lineup of the set and place the six players: the rotations then follow from the points, even for a match already recorded.':
-    'Aucune rotation à afficher. Dans Saisie, ouvre la composition du set et place les six joueuses : les rotations se déduisent ensuite des points, même pour un match déjà saisi.',
-  'No rotation to show. In Recording, open the lineup of the set and give the position of the opposing setter: the rotations then follow from the points, even for a match already recorded.':
-    'Aucune rotation à afficher. Dans Saisie, ouvre la composition du set et indique le poste de la passeuse adverse : les rotations se déduisent ensuite des points, même pour un match déjà saisi.',
   'Choose the players on the court, libero included. The others become substitutes: they leave the entry list, and come in with a substitution. The next sets reuse this lineup until you change it.':
     'Choisis les joueuses sur le terrain, libéro comprise. Les autres deviennent remplaçantes : elles quittent la liste de saisie et entrent avec un changement. Les sets suivants reprennent cette composition tant que tu ne la changes pas.',
-  'automatic ({n})': 'automatique ({n})',
   'Who comes in?': 'Qui entre ?',
   new: 'nouvelle',
   'Type a number: the player is added automatically.': 'Tape un numéro : la joueuse s’ajoute toute seule.',
@@ -255,7 +249,6 @@ export const fr: Dictionary = {
   Space: 'Espace',
   'Play or pause': 'Lecture ou pause',
   'Back or forward 3 s, 10 s with Shift': 'Reculer ou avancer de 3 s, 10 s avec Maj',
-  'Switch teams': 'Changer d’équipe',
   'Number, skill, result': 'Numéro, geste, résultat',
   '12 comes in for 7': 'La 12 entre pour la 7',
   Esc: 'Échap',
@@ -278,7 +271,6 @@ export const fr: Dictionary = {
   'Move to the current video time': 'Recaler sur la vidéo',
   'Comes in': 'Entre',
   'Goes out': 'Sort',
-  Automatic: 'Automatique',
   'For us': 'Pour nous',
   'For the opponent': 'Pour l’adversaire',
   'Set, from here on': 'Set, à partir d’ici',
@@ -311,8 +303,6 @@ export const fr: Dictionary = {
   'Stat sheet': 'Feuille de stats',
   'No opponent attack yet.': 'Aucune attaque adverse pour l’instant.',
   'No opponent serve yet.': 'Aucun service adverse pour l’instant.',
-  'While recording, switch to the opponent, then click where the ball starts and ends on the court.':
-    'Dans la saisie, passe à l’adversaire, puis clique le départ et l’arrivée du ballon sur le terrain.',
   From: 'Départ',
   'All zones': 'Toutes les zones',
   Outcome: 'Issue',
@@ -387,4 +377,23 @@ export const fr: Dictionary = {
   'Save {n} clips in the folder': ['Enregistrer {n} extrait dans le dossier', 'Enregistrer {n} extraits dans le dossier'],
   'All the clips are saved': 'Tous les extraits sont enregistrés',
   '{n} clips saved in the folder of the match.': ['{n} extrait enregistré dans le dossier du match.', '{n} extraits enregistrés dans le dossier du match.'],
+
+  // One analysis per team
+  'Team analysed': 'Équipe analysée',
+  'To do': 'À faire',
+  Statistics: 'Statistiques',
+  'Their rotation': 'Leur rotation',
+  'Next set': 'Set suivant',
+  'Keep the score by hand': 'Suivre le score à la main',
+  'Adds two buttons, F and V, to give a point to either team. The rotations follow from it.':
+    'Ajoute deux boutons, F et V, pour donner le point à l’une des équipes. Les rotations s’en déduisent.',
+  'Point for us, point for them': 'Point pour nous, point pour elles',
+  'Set scores (optional)': 'Score des sets (facultatif)',
+  'Give both scores of a set, or neither.': 'Indique les deux scores d’un set, ou aucun.',
+  'Set {n}, {team}': 'Set {n}, {team}',
+  'In Recording, click where the ball starts and ends on the court.': 'Dans Saisie, clique sur le terrain là où le ballon part et là où il arrive.',
+  'The rotations follow from the points. In Recording, tick “Keep the score by hand”, then open the lineup of the set and place the six players.':
+    'Les rotations se déduisent des points. Dans Saisie, coche « Suivre le score à la main », puis ouvre la composition du set et place les six joueuses.',
+  'The rotations follow from the points. In Recording, tick “Keep the score by hand”, then open “Their rotation” and give the position of the opposing setter.':
+    'Les rotations se déduisent des points. Dans Saisie, coche « Suivre le score à la main », puis ouvre « Leur rotation » et indique le poste de la passeuse adverse.',
 }

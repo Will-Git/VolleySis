@@ -60,8 +60,8 @@ try {
 
   // Create a match
   await p.getByRole('button', { name: 'New match' }).click()
-  await p.getByLabel('My team').fill('Home Club')
-  await p.getByLabel('Opponent').fill('Visitors')
+  await p.getByLabel('My team', { exact: true }).fill('Home Club')
+  await p.getByLabel('Opponent', { exact: true }).fill('Visitors')
   for (const [i, n, name, position] of [[1, 7, 'Sacha', 'Outside hitter'], [2, 12, 'Charlie', 'Middle blocker'], [3, 1, 'Camille', 'Setter']] as const) {
     await p.getByLabel(`Number, row ${i}`).fill(String(n))
     await p.getByLabel(`Name, row ${i}`).fill(name)
@@ -83,17 +83,16 @@ try {
   await p.locator('.entry-court .zone').nth(3).click()
   await p.keyboard.type('4')
   await p.locator('.list li').nth(2).waitFor()
-  assert.equal(await p.locator('.scores b').innerText(), '1–1')
+  // No result gives a point: the score stays out of the way until it is wanted
+  assert.equal(await p.locator('.scores b').count(), 0)
+  await p.keyboard.type('f')
+  assert.equal(await p.locator('.list li').count(), 3)
 
   // The lineup leaves the substitutes out of the list; a substitution swaps them
   assert.deepEqual(await jerseys(p), ['7', '12', '1'])
   await p.getByRole('button', { name: 'Choose the lineup' }).click()
   for (const n of ['Sacha', 'Camille']) await p.locator('dialog .jerseys').getByText(n).click()
-  await p.getByRole('button', { name: 'Opposing setter in position 1' }).click()
-  await p.getByLabel('First serve').getByRole('button', { name: 'Visitors' }).click()
   await p.getByRole('button', { name: 'Confirm (2)' }).click()
-  // One point each: the opponents lost their serve, then won ours
-  assert.equal(await p.locator('.formation').innerText(), '–\nP6')
   assert.deepEqual(await jerseys(p), ['7', '1'])
   await p.keyboard.type('12')
   await p.getByText('Number 12 is on the bench.').waitFor()
@@ -118,9 +117,32 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForFunction(() => !document.querySelector('video')!.paused)
 
-  // Opponent: unknown number, path, type of hit
+  // The score, counted by hand
+  await p.getByLabel('Keep the score by hand').check()
+  await seek(p, 12)
+  await p.keyboard.type('f')
+  await seek(p, 27)
+  await p.keyboard.type('v')
+  await p.locator('.scores').getByText('1–1').waitFor()
+  await seek(p, 28)
+  await p.keyboard.type('v')
+  await p.locator('.scores').getByText('1–2').waitFor()
+  await p.keyboard.press('Control+z')
+  await p.locator('.scores').getByText('1–1').waitFor()
+
+  // The opponent is another analysis of the same match: nothing of ours is listed but the points
+  const sides = p.getByRole('group', { name: 'Team analysed' })
+  await sides.getByRole('button', { name: 'Opponent' }).click()
+  await p.waitForFunction(() => document.querySelectorAll('.list li').length === 2)
+  await p.getByRole('button', { name: 'Their rotation' }).click()
+  await p.getByRole('button', { name: 'Opposing setter in position 1' }).click()
+  await p.getByLabel('First serve').getByRole('button', { name: 'Visitors' }).click()
+  await p.getByRole('button', { name: 'Confirm' }).click()
+  // Unknown number, path, type of hit
   await seek(p, 50)
-  await p.keyboard.type('e8')
+  // One point each: the opponents lost their serve, then won ours
+  await p.waitForFunction(() => document.querySelector<HTMLElement>('.formation')?.innerText === '–\nP6')
+  await p.keyboard.type('8')
   await clickCourt(p, 8, 7.5)
   await clickCourt(p, 1.5, 15.5)
   assert.equal(await p.getByRole('button', { name: 'Attack A' }).getAttribute('aria-pressed'), 'true')
@@ -129,6 +151,8 @@ try {
   await p.keyboard.type('4')
   await p.getByText('Opp. 8', { exact: true }).waitFor()
   await p.getByText(/Attack: kill, 4 → 5/).waitFor()
+  await seek(p, 51)
+  await p.keyboard.type('v')
   assert.equal(await p.locator('.scores b').innerText(), '1–2')
   await shoot(p, '3-entry')
 
@@ -139,6 +163,11 @@ try {
   assert.equal(await p.getByRole('button', { name: 'Serve S' }).getAttribute('aria-pressed'), 'true')
   await p.keyboard.type('2')
   await p.getByText(/Serve: easy, 1 → 1/).waitFor()
+  // The next set is a click away
+  await p.getByRole('button', { name: 'Next set' }).click()
+  assert.equal(await p.getByLabel('Set number').inputValue(), '2')
+  await p.getByLabel('Set number').selectOption('1')
+  await sides.getByRole('button', { name: 'My team' }).click()
 
   // A second video, for set 2: the set follows the video, and an action reopens the right one
   const second = path.join(folder, 'Match set 2.mp4')
@@ -148,16 +177,17 @@ try {
   await p.getByRole('button', { name: 'Set 2', exact: true }).waitFor()
   await videoReady(p)
   await seek(p, 20)
-  await p.keyboard.type('e7a4')
+  await p.keyboard.type('7a4')
   await p.getByRole('button', { name: /0:20.*7 Sacha Attack/ }).click()
-  assert.deepEqual(await p.locator('.scores b').allInnerTexts(), ['1–2', '1–0'])
+  assert.deepEqual(await p.locator('.scores b').allInnerTexts(), ['1–2'])
   await shoot(p, '3-two-videos')
   await p.getByRole('button', { name: 'Set 1', exact: true }).click()
   await videoReady(p)
   await p.getByRole('button', { name: /0:20.*7 Sacha Attack/ }).click()
   await p.waitForFunction(() => document.querySelector('.video-tabs [aria-pressed=true]')?.textContent === 'Set 2' && Math.abs((document.querySelector('video')?.currentTime ?? 0) - 17.5) < 1.5)
   await p.getByRole('button', { name: 'Keep as a clip' }).last().click()
-  await p.keyboard.type('e')
+  await sides.getByRole('button', { name: 'Opponent' }).click()
+  await videoReady(p)
 
   // Opponent entry is the busiest screen: everything stays visible on an iPad and a small laptop
   await p.keyboard.type('8a')
@@ -173,11 +203,12 @@ try {
   await p.setViewportSize({ width: 1440, height: 900 })
 
   // A figure of the statistics plays the right passages
-  await p.getByRole('button', { name: 'My team' }).click()
+  await sides.getByRole('button', { name: 'My team' }).click()
+  await p.getByRole('button', { name: 'Statistics' }).click()
   await p.getByRole('button', { name: /7 Sacha, attack: kill/ }).click()
   await p.waitForFunction(() => Math.abs(document.querySelector('video')!.currentTime - 7.5) < 1.5)
   await p.getByRole('button', { name: 'Add to the clips' }).click()
-  await p.getByRole('button', { name: 'Opponent' }).click()
+  await sides.getByRole('button', { name: 'Opponent' }).click()
   await p.getByRole('button', { name: 'Rotations' }).click()
   await p.getByRole('button', { name: '1, P1, points lost' }).waitFor()
   await p.getByRole('button', { name: 'Attacks' }).click()
@@ -194,15 +225,21 @@ try {
   assert.match(await readFile(await dvw.path(), 'latin1'), /\*07AO#;[^]*a08AO#~~~45/)
   await p.locator('.match-bar summary').click()
 
-  // Montage from two videos
+  // The clips of the opponent, then ours: a montage from two videos
+  assert.equal(await p.getByRole('button', { name: 'Clips (1)' }).count(), 1)
+  await sides.getByRole('button', { name: 'My team' }).click()
   await p.getByRole('button', { name: /^Clips/ }).click()
   const [file] = await Promise.all([p.waitForEvent('download', { timeout: 60_000 }), p.getByRole('button', { name: 'Download as a single montage' }).click()])
   assert((await stat(await file.path())).size > 100_000)
 
   // Save the clips and the match in a folder
-  await p.getByRole('button', { name: 'Save 3 clips in the folder' }).click()
-  await p.getByText('3 clips saved in the folder of the match.').waitFor({ timeout: 60_000 })
+  await p.getByRole('button', { name: 'Save 2 clips in the folder' }).click()
+  await p.getByText('2 clips saved in the folder of the match.').waitFor({ timeout: 60_000 })
   await p.getByRole('button', { name: 'All the clips are saved' }).waitFor()
+  await sides.getByRole('button', { name: 'Opponent' }).click()
+  await p.getByRole('button', { name: 'Save 1 clip in the folder' }).click()
+  await p.getByText('1 clip saved in the folder of the match.').waitFor({ timeout: 60_000 })
+  await sides.getByRole('button', { name: 'My team' }).click()
   await p.getByText('Saved in the folder', { exact: true }).waitFor()
   await shoot(p, '5-clips')
   const saved = await p.evaluate(async () => {
@@ -216,7 +253,7 @@ try {
   assert.equal(saved.filter((f) => f.endsWith('.mp4')).length, 3)
   // A longer clip has to be cut again
   await p.locator('.durations select').last().selectOption('6')
-  await p.getByRole('button', { name: 'Save 3 clips in the folder' }).waitFor()
+  await p.getByRole('button', { name: 'Save 2 clips in the folder' }).waitFor()
   await p.locator('.durations select').last().selectOption('5')
   await p.getByRole('button', { name: 'All the clips are saved' }).waitFor()
   await p.waitForTimeout(800)
@@ -240,7 +277,8 @@ try {
   await q.getByText('No match yet.').waitFor()
   await shoot(q, '6-choose-folder')
   await q.getByRole('button', { name: 'Choose the folder' }).click()
-  await q.getByText('Home Club – Visitors').click()
+  await q.locator('.matches').getByRole('link', { name: 'My team 4 actions' }).waitFor()
+  await q.locator('.matches').getByRole('link', { name: 'My team' }).click()
   await q.getByRole('button', { name: /^Clips/ }).click()
   await q.locator('.clips .open').first().click()
   await videoReady(q)
@@ -252,7 +290,7 @@ try {
   const [again] = await Promise.all([q.waitForEvent('download', { timeout: 60_000 }), q.getByRole('button', { name: 'Download as a single montage' }).click()])
   assert((await stat(await again.path())).size > 100_000)
   // A statistic plays the saved passages
-  await q.getByRole('button', { name: 'My team' }).click()
+  await q.getByRole('button', { name: 'Statistics' }).click()
   await q.getByRole('button', { name: /7 Sacha, attack: kill/ }).click()
   await videoReady(q)
 
@@ -265,6 +303,7 @@ try {
 
   // Every tab fits in the window in both languages, from an upright iPad to a large screen
   const matchUrl = q.url()
+  const sidesOf = (i: number) => q.locator('.sides button').nth(i)
   for (const l of ['en', 'fr']) {
     await q.goto(`${address}#/`)
     await q.locator('footer select').selectOption(l)
@@ -273,7 +312,8 @@ try {
     await q.goto(matchUrl)
     for (const [w, h] of [[1440, 900], [820, 1180], [1180, 820], [1024, 768], [1280, 650], [1920, 970], [390, 780]]) {
       await q.setViewportSize({ width: w, height: h })
-      for (const [i, tab] of [[0, 'entry'], [1, 'stats'], [1, 'rotations'], [2, 'opponent'], [2, 'opponent-rotations'], [3, 'clips']] as const) {
+      for (const [s, i, tab] of [[0, 0, 'entry'], [0, 1, 'stats'], [0, 1, 'rotations'], [0, 2, 'clips'], [1, 0, 'opponent-entry'], [1, 1, 'opponent'], [1, 1, 'opponent-rotations'], [1, 2, 'opponent-clips']] as const) {
+        await sidesOf(s).click()
         await q.locator('nav button').nth(i).click()
         if (tab.endsWith('rotations')) await q.getByRole('button', { name: 'Rotations' }).click()
         await q.waitForTimeout(80)
@@ -281,9 +321,11 @@ try {
           const l = [document.documentElement, ...(innerWidth > 620 ? document.querySelectorAll('.fit') : [])].filter(
             (e) => e.clientHeight && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2),
           )
-          const bar = document.querySelector('.match-bar')!.clientHeight
+          const header = document.querySelector('.match-bar')!
+          const bar = header.clientHeight
           return [
             ...l.map((e) => `${e.className || 'page'} ${e.scrollWidth}x${e.scrollHeight} in ${e.clientWidth}x${e.clientHeight}`),
+            ...(header.scrollWidth > header.clientWidth + 1 ? [`bar ${header.scrollWidth} in ${header.clientWidth}`] : []),
             ...(innerWidth > 620 && bar > 70 ? [`bar ${bar}`] : []),
           ]
         })

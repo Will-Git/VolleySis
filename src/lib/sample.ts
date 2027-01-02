@@ -1,3 +1,4 @@
+import { writePoints } from './legacy.ts'
 import { DEFAULT_SETTINGS, isSetOver, scores, type Action, type Match, type Player, type Point, type Result, type Side } from './model.ts'
 
 /** Made-up match, to discover the statistics without recording anything. */
@@ -73,7 +74,7 @@ export function sampleMatch(id: string): Match {
     let [server, theirServer] = [0, 7 - set]
     rotations[set] = { server: weServe ? 'us' : 'them', us: ourOrder.map(p), them: set === 1 ? 1 : set }
     for (;;) {
-      const score = scores(actions).find((s) => s.set === set)
+      const score = scores({ actions: writePoints(actions), withScore: true }).find((s) => s.set === set)
       if (score && isSetOver(score, DEFAULT_SETTINGS)) {
         won[score.us > score.them ? 0 : 1]++
         break
@@ -136,8 +137,9 @@ export function sampleMatch(id: string): Match {
     opponent: SAMPLE_OPPONENT,
     players,
     opponentPlayers,
-    actions,
+    actions: writePoints(actions),
     settings: DEFAULT_SETTINGS,
+    withScore: true,
     videos: [],
     // Jo stays on the bench.
     lineups: { 1: players.slice(0, 7).map((x) => x.id) },

@@ -1,5 +1,5 @@
-// The first trial versions stored matches with French field names. This converts them, on opening or import.
-import { DEFAULT_SETTINGS, type Action, type Match, type Player, type Point, type Result } from './model.ts'
+// Converts the matches of earlier versions, on opening or import.
+import { DEFAULT_SETTINGS, EVENTS, chrono, type Action, type Match, type Player, type Point, type Result, type Side } from './model.ts'
 
 /** Id given to the only video of the very first matches. */
 export const FIRST_VIDEO = 'video-1'
@@ -54,14 +54,56 @@ const action = (a: LegacyAction): Action => compact({
   clip: a.extrait,
 })
 
+const other = { us: 'them', them: 'us' } as const
+/** Two actions giving a point within this many seconds described the same rally. */
+const SAME_RALLY = 8
+
+/** Point an action used to give by its result. */
+function resultPoint(a: Action): Side | null {
+  if (a.forcedPoint) return a.forcedPoint === 'none' ? null : a.forcedPoint
+  const event = EVENTS.find((e) => e.id === a.type)
+  if (event) return event.point
+  if (a.result === '++' && ['serve', 'attack', 'block'].includes(a.type)) return a.side
+  if (a.result === '-' && ['serve', 'reception', 'attack', 'dig'].includes(a.type)) return other[a.side]
+  return null
+}
+
+/** Points used to follow from the results of both teams. Each one is now written on its action: the score stays the same, and can be corrected. */
+export function writePoints(actions: Action[]): Action[] {
+  const points = new Map<string, Side>()
+  let last: Action | null = null
+  for (const a of chrono(actions)) {
+    if (a.type === 'serve') last = null
+    const p = resultPoint(a)
+    if (!p || (last && (last.video ?? 0) === (a.video ?? 0) && a.t - last.t <= SAME_RALLY)) continue
+    points.set(a.id, p)
+    last = a
+  }
+  return actions.map((a) => {
+    const { forcedPoint: _, ...rest } = a
+    const p = points.get(a.id)
+    const event = EVENTS.find((e) => e.id === a.type)
+    if (p === event?.point) return rest
+    return { ...rest, forcedPoint: p ?? 'none' }
+  })
+}
+
 /** Brings a stored match to the current format. A current match is returned as is. */
 export function upgradeMatch(x: unknown): Match {
+  const m = renameFields(x)
+  if (typeof m !== 'object' || m === null || 'withScore' in m || !Array.isArray((m as Match).actions)) return m
+  // Rotations need the points: the score only stays on screen for the matches that use them.
+  return { ...(m as Match), actions: writePoints((m as Match).actions), withScore: Object.keys((m as Match).rotations ?? {}).length > 0 }
+}
+
+/** The first trial versions used French field names. */
+function renameFields(x: unknown): Match {
   if (typeof x !== 'object' || x === null || !('joueurs' in x)) return x as Match
   const m = x as LegacyMatch
   const s = m.reglages
   // 4 s and 4 s were the default durations of the first version.
   const oldDefault = !m.videos && s.avant === 4 && s.apres === 4
-  return compact({
+  return compact<Omit<Match, 'withScore'>>({
     id: m.id,
     version: m.version,
     updatedAt: m.modifieLe,
@@ -81,5 +123,5 @@ export function upgradeMatch(x: unknown): Match {
     videos: m.videos?.map((v) => ({ id: v.id, name: v.nom, size: v.taille, set: v.set }))
       ?? (m.video ? [{ id: FIRST_VIDEO, name: m.video.nom, size: m.video.taille, set: 1 }] : []),
     lineups: m.compositions,
-  })
+  }) as Match
 }
